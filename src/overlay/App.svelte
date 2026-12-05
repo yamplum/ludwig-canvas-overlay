@@ -27,6 +27,7 @@
 	let errors = $state<Record<string, string>>({});
 	let checking = $state<Record<string, boolean>>({});
 	let collapsedSources = $state<Record<string, boolean>>({});
+	let confirmingSourceRemoval = $state<string | undefined>(undefined);
 
 	let addingSource = $state(false);
 	let templateUrl = $state("");
@@ -271,7 +272,16 @@
 		sourceUrlError = "";
 	}
 
+	function cancelRemoveSource() {
+		confirmingSourceRemoval = undefined;
+	}
+
 	async function removeSource(source: StoredTemplateSource) {
+		if (confirmingSourceRemoval !== source.id) {
+			confirmingSourceRemoval = source.id;
+			return;
+		}
+
 		sources = sources.filter((item) => item.id !== source.id);
 		await saveSources(sources);
 		setError(source.url);
@@ -280,6 +290,8 @@
 		delete next[source.id];
 		collapsedSources = next;
 		void GM_setValue(COLLAPSED_SOURCES_KEY, next);
+
+		confirmingSourceRemoval = undefined;
 	}
 
 	function beginSoundUrlEdit() {
@@ -669,14 +681,29 @@
 								</button>
 							{/if}
 
-							<button
-								class="small-button"
-								onclick={() => void removeSource(source)}
-								aria-label="Remove source"
-								title="Remove source"
-							>
-								✕
-							</button>
+							{#if confirmingSourceRemoval === source.id}
+								<button
+									type="button"
+									class="small-button remove-confirm"
+									onmouseenter={() =>
+										(confirmingSourceRemoval = source.id)}
+									onmouseleave={cancelRemoveSource}
+									onclick={() => void removeSource(source)}
+									aria-label="Confirm source deletion"
+								>
+									Delete?
+								</button>
+							{:else}
+								<button
+									type="button"
+									class="small-button remove-button"
+									onclick={() => void removeSource(source)}
+									aria-label="Remove source"
+									title="Remove source"
+								>
+									✕
+								</button>
+							{/if}
 						</div>
 					</div>
 
