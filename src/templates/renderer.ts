@@ -213,7 +213,10 @@ export class TemplateRenderer {
 
         this.templates = templates;
 
-        if (this.selectedTemplate && !templates.includes(this.selectedTemplate)) {
+        if (
+            this.selectedTemplate &&
+            !templates.includes(this.selectedTemplate)
+        ) {
             this.setSelectedTemplate(undefined);
         }
 
@@ -397,9 +400,8 @@ export class TemplateRenderer {
         pixelX: number,
         pixelY: number,
     ): RenderedTemplate | undefined {
-        // Match drawing/color resolution: the last non-transparent template wins.
-        for (let i = this.renderedTemplates.length - 1; i >= 0; i--) {
-            const item = this.renderedTemplates[i];
+        // Match drawing order: the first non-transparent template wins.
+        for (const item of this.renderedTemplates) {
             const localX = pixelX - item.template.x;
             const localY = pixelY - item.template.y;
 
@@ -413,6 +415,7 @@ export class TemplateRenderer {
             }
 
             const index = (localY * item.pixels.width + localX) * 4;
+
             if (item.pixels.data[index + 3] === 0) continue;
 
             return item;
@@ -527,6 +530,10 @@ export class TemplateRenderer {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
 
+        // Track which canvas pixels have already been claimed by an earlier template.
+        const occupied = new Uint8Array(this.source.width * this.source.height);
+
+        // Draw templates in list order. Earlier templates take priority.
         for (const item of this.renderedTemplates) {
             const { template, pixels } = item;
             const data = pixels.data;
@@ -538,8 +545,26 @@ export class TemplateRenderer {
 
                     if (alpha === 0) continue;
 
-                    const centerX = (template.x + x + 0.5) * scaleX;
-                    const centerY = (template.y + y + 0.5) * scaleY;
+                    const pixelX = template.x + x;
+                    const pixelY = template.y + y;
+
+                    if (
+                        pixelX < 0 ||
+                        pixelY < 0 ||
+                        pixelX >= this.source.width ||
+                        pixelY >= this.source.height
+                    ) {
+                        continue;
+                    }
+
+                    const occupiedIndex = pixelY * this.source.width + pixelX;
+
+                    if (occupied[occupiedIndex]) continue;
+
+                    occupied[occupiedIndex] = 1;
+
+                    const centerX = (pixelX + 0.5) * scaleX;
+                    const centerY = (pixelY + 0.5) * scaleY;
 
                     const size = Math.max(
                         1,
