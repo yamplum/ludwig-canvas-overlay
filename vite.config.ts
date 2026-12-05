@@ -18,6 +18,11 @@ export default defineConfig({
                 namespace: "npm/vite-plugin-monkey",
                 version: packageJson.version,
 
+                downloadURL:
+                    "https://github.com/yamplum/ludwig-canvas-overlay/releases/latest/download/ludwig-overlay.user.js",
+                updateURL:
+                    "https://github.com/yamplum/ludwig-canvas-overlay/releases/latest/download/ludwig-overlay.user.js",
+
                 match: ["https://fast.ludwig.gg/place"],
 
                 grant: [
