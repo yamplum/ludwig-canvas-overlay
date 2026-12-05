@@ -1,0 +1,34 @@
+import { defineConfig } from "vite";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import monkey from "vite-plugin-monkey";
+import packageJson from "./package.json";
+
+// https://vitejs.dev/config/
+export default defineConfig({
+    define: {
+        __USERSCRIPT_VERSION__: JSON.stringify(packageJson.version),
+    },
+
+    plugins: [
+        svelte(),
+        monkey({
+            entry: "src/main.ts",
+            userscript: {
+                name: "Ludwig Canvas Overlay",
+                namespace: "npm/vite-plugin-monkey",
+                version: packageJson.version,
+
+                match: ["https://fast.ludwig.gg/place"],
+
+                grant: [
+                    "GM.getValue",
+                    "GM.setValue",
+                    "GM.xmlHttpRequest",
+                    "GM_notification",
+                ],
+
+                connect: ["*"],
+            },
+        }),
+    ],
+});

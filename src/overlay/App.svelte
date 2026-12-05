@@ -1,0 +1,958 @@
+<script lang="ts">
+	import { onMount } from "svelte";
+	import { GM_getValue, GM_setValue, GM_notification } from "$";
+	import type {
+		TemplateSet,
+		StoredTemplateSource,
+		Template,
+	} from "../templates/types";
+	import { getSources, saveSources } from "../templates/storage";
+	import { fetchTemplateSetSnapshot } from "../templates/parser";
+	import { CanvasOverlayController } from "../templates/controller";
+
+	const UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000;
+
+	const PANEL_OPEN_KEY = "panelOpen";
+	const COLLAPSED_SOURCES_KEY = "collapsedSources";
+	const NOTIFICATION_SOUND_URL_KEY = "pixelReadySoundUrl";
+	const NOTIFICATIONS_ENABLED_KEY = "notificationsEnabled";
+	const SOUND_ENABLED_KEY = "notificationSoundEnabled";
+
+	const DEFAULT_NOTIFICATION_SOUND_URL =
+		"https://pxls.daavko.moe/sounds/wan-wan.mp3";
+
+	let open = $state(false);
+
+	let sources = $state<StoredTemplateSource[]>([]);
+	let errors = $state<Record<string, string>>({});
+	let checking = $state<Record<string, boolean>>({});
+	let collapsedSources = $state<Record<string, boolean>>({});
+
+	let addingSource = $state(false);
+	let templateUrl = $state("");
+	let sourceUrlError = $state("");
+
+	let templateVisibility = $state<Record<string, boolean>>({});
+
+	let controller = $state<CanvasOverlayController | undefined>(undefined);
+	let selectedTemplate = $state<Template | undefined>(undefined);
+
+	let notificationsEnabled = $state(true);
+	let soundEnabled = $state(true);
+	let notificationSoundUrl = $state(DEFAULT_NOTIFICATION_SOUND_URL);
+	let soundUrlInput = $state(DEFAULT_NOTIFICATION_SOUND_URL);
+	let soundError = $state("");
+	let addingSoundUrl = $state(false);
+	let playingSound = $state(false);
+
+	function setPanelOpen(value: boolean) {
+		open = value;
+		void GM_setValue(PANEL_OPEN_KEY, value);
+	}
+
+	function setNotificationsEnabled(value: boolean) {
+		notificationsEnabled = value;
+		void GM_setValue(NOTIFICATIONS_ENABLED_KEY, value);
+	}
+
+	function setSoundEnabled(value: boolean) {
+		soundEnabled = value;
+		void GM_setValue(SOUND_ENABLED_KEY, value);
+	}
+
+	function toggleSourceCollapsed(sourceId: string) {
+		collapsedSources = {
+			...collapsedSources,
+			[sourceId]: !collapsedSources[sourceId],
+		};
+
+		void GM_setValue(COLLAPSED_SOURCES_KEY, collapsedSources);
+	}
+
+	function isSourceCollapsed(sourceId: string): boolean {
+		return collapsedSources[sourceId] === true;
+	}
+
+	function templateKey(sourceId: string, index: number): string {
+		return `${sourceId}:${index}`;
+	}
+
+	function getAllTemplates(): Template[] {
+		return sources.flatMap((source) =>
+			(source.templateSet?.templates ?? []).filter(
+				(_, index) =>
+					templateVisibility[templateKey(source.id, index)] !== false,
+			),
+		);
+	}
+
+	function toggleTemplateVisibility(key: string) {
+		templateVisibility = {
+			...templateVisibility,
+			[key]: templateVisibility[key] === false,
+		};
+	}
+
+	function updateSourceRecord(updated: StoredTemplateSource) {
+		sources = sources.map((source) =>
+			source.id === updated.id ? updated : source,
+		);
+		void saveSources(sources);
+	}
+
+	function setError(url: string, message?: string) {
+		const next = { ...errors };
+		if (message) next[url] = message;
+		else delete next[url];
+		errors = next;
+	}
+
+	function normalizeHttpUrl(
+		value: string,
+		baseUrl?: string,
+	): string | undefined {
+		try {
+			const url = baseUrl ? new URL(value, baseUrl) : new URL(value);
+			if (url.protocol !== "http:" && url.protocol !== "https:") return;
+			return url.href;
+		} catch {
+			return;
+		}
+	}
+
+	async function discoverWhitelistedSources(
+		parent: StoredTemplateSource,
+		templateSet: TemplateSet,
+	) {
+		const additions: StoredTemplateSource[] = [];
+
+		for (const entry of templateSet.whitelist ?? []) {
+			const url = normalizeHttpUrl(entry.url, parent.url);
+
+			if (
+				!url ||
+				sources.some((source) => source.url === url) ||
+				additions.some((source) => source.url === url)
+			) {
+				continue;
+			}
+
+			additions.push({
+				id: crypto.randomUUID(),
+				url,
+				addedAt: Date.now(),
+				parentUrl: parent.url,
+			});
+		}
+
+		if (additions.length === 0) return;
+
+		sources = [...sources, ...additions];
+		await saveSources(sources);
+
+		for (const source of additions) {
+			void loadSource(source, false);
+		}
+	}
+
+	async function loadSource(
+		source: StoredTemplateSource,
+		discoverWhitelist = !source.parentUrl,
+	) {
+		try {
+			const result = await fetchTemplateSetSnapshot(source.url);
+
+			const updated: StoredTemplateSource = {
+				...source,
+				templateSet: result.templateSet,
+				contentHash: result.contentHash,
+				pendingUpdate: undefined,
+				lastCheckedAt: Date.now(),
+			};
+
+			updateSourceRecord(updated);
+			setError(source.url);
+
+			if (discoverWhitelist) {
+				await discoverWhitelistedSources(updated, result.templateSet);
+			}
+		} catch (error) {
+			setError(
+				source.url,
+				error instanceof Error ? error.message : String(error),
+			);
+		}
+	}
+
+	async function checkForUpdates(source: StoredTemplateSource) {
+		if (checking[source.id] || !source.contentHash) return;
+
+		checking = { ...checking, [source.id]: true };
+
+		try {
+			const result = await fetchTemplateSetSnapshot(source.url);
+
+			const updated: StoredTemplateSource = {
+				...source,
+				pendingUpdate:
+					result.contentHash === source.contentHash
+						? undefined
+						: {
+								templateSet: result.templateSet,
+								contentHash: result.contentHash,
+							},
+				lastCheckedAt: Date.now(),
+			};
+
+			updateSourceRecord(updated);
+			setError(source.url);
+		} catch (error) {
+			setError(
+				source.url,
+				error instanceof Error ? error.message : String(error),
+			);
+		} finally {
+			const next = { ...checking };
+			delete next[source.id];
+			checking = next;
+		}
+	}
+
+	async function acceptUpdate(source: StoredTemplateSource) {
+		if (!source.pendingUpdate) return;
+
+		const updated: StoredTemplateSource = {
+			...source,
+			templateSet: source.pendingUpdate.templateSet,
+			contentHash: source.pendingUpdate.contentHash,
+			pendingUpdate: undefined,
+			lastCheckedAt: Date.now(),
+		};
+
+		updateSourceRecord(updated);
+
+		if (!updated.parentUrl) {
+			await discoverWhitelistedSources(updated, updated.templateSet!);
+		}
+	}
+
+	async function addSource() {
+		const normalizedUrl = normalizeHttpUrl(templateUrl.trim());
+
+		if (!normalizedUrl) {
+			sourceUrlError = "Please enter a valid HTTP or HTTPS URL.";
+			return;
+		}
+
+		if (sources.some((source) => source.url === normalizedUrl)) {
+			sourceUrlError = "This source has already been added.";
+			return;
+		}
+
+		const source: StoredTemplateSource = {
+			id: crypto.randomUUID(),
+			url: normalizedUrl,
+			addedAt: Date.now(),
+		};
+
+		sources = [...sources, source];
+		await saveSources(sources);
+
+		templateUrl = "";
+		sourceUrlError = "";
+		addingSource = false;
+
+		await loadSource(source, true);
+	}
+
+	function cancelAddSource() {
+		addingSource = false;
+		templateUrl = "";
+		sourceUrlError = "";
+	}
+
+	async function removeSource(source: StoredTemplateSource) {
+		sources = sources.filter((item) => item.id !== source.id);
+		await saveSources(sources);
+		setError(source.url);
+
+		const next = { ...collapsedSources };
+		delete next[source.id];
+		collapsedSources = next;
+		void GM_setValue(COLLAPSED_SOURCES_KEY, next);
+	}
+
+	function beginSoundUrlEdit() {
+		soundUrlInput = notificationSoundUrl;
+		soundError = "";
+		addingSoundUrl = true;
+	}
+
+	function cancelSoundUrlEdit() {
+		soundUrlInput = notificationSoundUrl;
+		soundError = "";
+		addingSoundUrl = false;
+	}
+
+	async function saveNotificationSoundUrl() {
+		const normalizedUrl = normalizeHttpUrl(soundUrlInput.trim());
+
+		if (!normalizedUrl) {
+			soundError = "Please enter a valid HTTP or HTTPS URL.";
+			return;
+		}
+
+		soundError = "";
+		notificationSoundUrl = normalizedUrl;
+		soundUrlInput = normalizedUrl;
+
+		await GM_setValue(NOTIFICATION_SOUND_URL_KEY, normalizedUrl);
+		addingSoundUrl = false;
+	}
+
+	async function playNotificationSound() {
+		if (
+			!notificationsEnabled ||
+			!soundEnabled ||
+			!notificationSoundUrl ||
+			playingSound
+		)
+			return;
+
+		playingSound = true;
+
+		const audio = new Audio(notificationSoundUrl);
+
+		try {
+			await new Promise<void>((resolve, reject) => {
+				audio.addEventListener("ended", () => resolve(), {
+					once: true,
+				});
+
+				audio.addEventListener(
+					"error",
+					() => reject(new Error("Audio playback failed")),
+					{ once: true },
+				);
+
+				void audio.play().catch(reject);
+			});
+		} catch (error) {
+			soundError =
+				"Could not play audio. Check the URL and browser permissions.";
+
+			console.warn("[Ludwig] Audio playback failed:", error);
+		} finally {
+			playingSound = false;
+		}
+	}
+
+	function sendTestNotification() {
+		if (notificationsEnabled) {
+			GM_notification({
+				title: "Ludwig Canvas",
+				text: "Your pixel is ready!",
+				timeout: 10000,
+			});
+		}
+
+		if (soundEnabled) {
+			void playNotificationSound();
+		}
+	}
+
+	function notifyPixelReady() {
+		if (notificationsEnabled) {
+			GM_notification({
+				title: "Ludwig Canvas",
+				text: "Your pixel is ready!",
+				timeout: 10000,
+			});
+		}
+
+		if (soundEnabled) {
+			void playNotificationSound();
+		}
+	}
+
+	function readPixelReady(): boolean | undefined {
+		const container = document.querySelector<HTMLElement>(
+			"div.flex.min-h-7.flex-col.items-center.gap-1.whitespace-nowrap.pt-2.font-poppins.text-sm.font-bold.tabular-nums.text-white",
+		);
+
+		if (!container) return undefined;
+
+		return [...container.querySelectorAll("p")].some(
+			(element) => element.textContent?.trim() === "Free pixel ready!",
+		);
+	}
+
+	function startPixelReadyObserver(): MutationObserver {
+		let wasReady = readPixelReady();
+
+		const observer = new MutationObserver(() => {
+			const ready = readPixelReady();
+
+			if (ready === undefined) return;
+
+			if (wasReady === false && ready === true) {
+				notifyPixelReady();
+			}
+
+			wasReady = ready;
+		});
+
+		observer.observe(document.body, {
+			childList: true,
+			subtree: true,
+			characterData: true,
+		});
+
+		return observer;
+	}
+
+	function startDonateButtonObserver(): MutationObserver {
+		const style = document.createElement("style");
+		style.id = "ludwig-donate-button-style";
+		style.textContent = `
+            #ludwig-donate-button {
+                position: fixed !important;
+                left: 12px !important;
+                bottom: 12px !important;
+                right: auto !important;
+                top: auto !important;
+                z-index: 2147483647 !important;
+
+                padding: 7px 11px !important;
+                border: 1px solid rgba(255, 255, 255, 0.25) !important;
+                border-radius: 7px !important;
+                background: rgba(35, 35, 35, 0.9) !important;
+                color: rgba(255, 255, 255, 0.8) !important;
+
+                font-size: 11px !important;
+                font-weight: 600 !important;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+
+                opacity: 0.85;
+                transform: none !important;
+                transition: opacity 150ms ease, background 150ms ease,
+                    color 150ms ease !important;
+            }
+
+            #ludwig-donate-button:hover {
+                opacity: 1;
+                background: #3b3b3b !important;
+                color: white !important;
+            }
+		`;
+		document.head.appendChild(style);
+
+		function updateDonateButton() {
+			const button = document.querySelector<HTMLAnchorElement>(
+				'a[href="/donate?place"]',
+			);
+
+			if (!button) return;
+
+			if (button.parentElement !== document.body) {
+				document.body.appendChild(button);
+			}
+
+			button.id = "ludwig-donate-button";
+		}
+
+		updateDonateButton();
+
+		const observer = new MutationObserver(updateDonateButton);
+
+		observer.observe(document.body, {
+			childList: true,
+			subtree: true,
+		});
+
+		return observer;
+	}
+
+	onMount(() => {
+		let cancelled = false;
+
+		open = GM_getValue<boolean>(PANEL_OPEN_KEY, false);
+
+		collapsedSources = GM_getValue<Record<string, boolean>>(
+			COLLAPSED_SOURCES_KEY,
+			{},
+		);
+
+		notificationsEnabled = GM_getValue<boolean>(
+			NOTIFICATIONS_ENABLED_KEY,
+			true,
+		);
+
+		soundEnabled = GM_getValue<boolean>(SOUND_ENABLED_KEY, true);
+
+		notificationSoundUrl = GM_getValue<string>(
+			NOTIFICATION_SOUND_URL_KEY,
+			DEFAULT_NOTIFICATION_SOUND_URL,
+		);
+
+		if (!notificationSoundUrl) {
+			notificationSoundUrl = DEFAULT_NOTIFICATION_SOUND_URL;
+			void GM_setValue(
+				NOTIFICATION_SOUND_URL_KEY,
+				DEFAULT_NOTIFICATION_SOUND_URL,
+			);
+		}
+
+		soundUrlInput = notificationSoundUrl;
+
+		controller = new CanvasOverlayController(
+			"canvas.block.size-full",
+			(template) => (selectedTemplate = template),
+		);
+
+		const pixelReadyObserver = startPixelReadyObserver();
+		const donateButtonObserver = startDonateButtonObserver();
+
+		async function initialize() {
+			try {
+				const storedSources = await getSources();
+				if (cancelled) return;
+
+				sources = storedSources;
+
+				for (const source of storedSources) {
+					if (!source.templateSet || !source.contentHash) {
+						void loadSource(source, !source.parentUrl);
+					} else if (
+						!source.lastCheckedAt ||
+						Date.now() - source.lastCheckedAt >=
+							UPDATE_CHECK_INTERVAL
+					) {
+						void checkForUpdates(source);
+					}
+				}
+			} catch (error) {
+				console.error("[Ludwig] Failed to initialize:", error);
+			}
+		}
+
+		void initialize();
+
+		const interval = window.setInterval(() => {
+			for (const source of sources) {
+				if (source.contentHash) void checkForUpdates(source);
+			}
+		}, UPDATE_CHECK_INTERVAL);
+
+		return () => {
+			cancelled = true;
+			window.clearInterval(interval);
+			pixelReadyObserver.disconnect();
+			donateButtonObserver.disconnect();
+			document.getElementById("ludwig-donate-button-style")?.remove();
+			controller?.destroy();
+			controller = undefined;
+		};
+	});
+
+	$effect(() => {
+		const templates = getAllTemplates();
+
+		console.log("[Ludwig] App sending templates:", templates.length);
+
+		controller?.setTemplates(templates);
+	});
+</script>
+
+<button
+	class="toggle"
+	class:active={open}
+	onclick={() => setPanelOpen(!open)}
+	aria-label={open ? "Close panel" : "Open panel"}
+	aria-expanded={open}
+	aria-controls="panel"
+>
+	{#if open}✕{:else}☰{/if}
+</button>
+
+<aside id="panel" class:open aria-hidden={!open} inert={!open}>
+	<header>
+		<div>
+			<h1>Ludwig Canvas Overlay</h1>
+		</div>
+
+		<button
+			class="close"
+			onclick={() => setPanelOpen(false)}
+			aria-label="Close panel"
+		>
+			✕
+		</button>
+	</header>
+
+	<main>
+		<section>
+			<h2>Template sources</h2>
+
+			{#if addingSource}
+				<form
+					class="source-form"
+					onsubmit={(event) => {
+						event.preventDefault();
+						void addSource();
+					}}
+				>
+					<input
+						type="url"
+						bind:value={templateUrl}
+						oninput={() => (sourceUrlError = "")}
+						placeholder="https://example.com/template.json"
+						aria-label="Template source URL"
+						aria-invalid={!!sourceUrlError}
+						required
+					/>
+
+					{#if sourceUrlError}
+						<p class="error">{sourceUrlError}</p>
+					{/if}
+
+					<div class="form-actions">
+						<button type="submit" class="action">
+							Import source
+						</button>
+						<button
+							type="button"
+							class="small-button cancel-button"
+							onclick={cancelAddSource}
+						>
+							Cancel
+						</button>
+					</div>
+				</form>
+			{:else}
+				<button
+					type="button"
+					class="action"
+					onclick={() => (addingSource = true)}
+				>
+					+ Add source
+				</button>
+			{/if}
+
+			{#each sources as source (source.id)}
+				<article class="source-card">
+					<div class="source-header">
+						<button
+							type="button"
+							class="source-collapse"
+							aria-expanded={!isSourceCollapsed(source.id)}
+							aria-label={`${isSourceCollapsed(source.id) ? "Expand" : "Collapse"} ${source.templateSet?.faction ?? source.url}`}
+							onclick={() => toggleSourceCollapsed(source.id)}
+						>
+							<span class="source-chevron"> </span>
+
+							<strong>
+								{source.templateSet?.faction ?? source.url}
+							</strong>
+						</button>
+
+						<div class="source-actions">
+							{#if source.contentHash}
+								<button
+									class="small-button"
+									onclick={() => void checkForUpdates(source)}
+									disabled={!!checking[source.id]}
+									aria-label="Check source for updates"
+									title="Check for updates"
+								>
+									{checking[source.id] ? "…" : "↻"}
+								</button>
+							{/if}
+
+							<button
+								class="small-button"
+								onclick={() => void removeSource(source)}
+								aria-label="Remove source"
+								title="Remove source"
+							>
+								✕
+							</button>
+						</div>
+					</div>
+
+					{#if !isSourceCollapsed(source.id)}
+						<div class="source-content">
+							<p class="source-url">{source.url}</p>
+
+							{#if source.parentUrl}
+								<p class="muted">
+									Whitelisted by: {source.parentUrl}
+								</p>
+							{/if}
+
+							{#if errors[source.url]}
+								<p class="error">{errors[source.url]}</p>
+							{:else if source.templateSet}
+								<p class="muted">
+									{source.templateSet.templates.length} templates
+									{#if source.lastCheckedAt}
+										· Checked {new Date(
+											source.lastCheckedAt,
+										).toLocaleString()}
+									{/if}
+								</p>
+
+								{#if source.pendingUpdate}
+									<div class="update-notice">
+										<span>Update available</span>
+										<button
+											class="small-button update-button"
+											onclick={() =>
+												void acceptUpdate(source)}
+										>
+											Update source
+										</button>
+									</div>
+								{/if}
+
+								<div class="template-list">
+									{#each source.templateSet.templates as template, templateIndex (`${source.id}:${templateIndex}`)}
+										{@const key = templateKey(
+											source.id,
+											templateIndex,
+										)}
+										{@const visible =
+											templateVisibility[key] !== false}
+
+										<div
+											class="template-row"
+											class:selected={selectedTemplate ===
+												template}
+										>
+											{#if template.sources[0]}
+												<img
+													class="template-preview"
+													src={template.sources[0]}
+													alt={`Preview of ${template.name}`}
+													loading="lazy"
+												/>
+											{:else}
+												<div
+													class="template-preview template-preview-empty"
+												>
+													No image
+												</div>
+											{/if}
+
+											<div class="template-details">
+												<strong>{template.name}</strong>
+												<span class="muted">
+													{template.x}, {template.y}
+													· {template.sources.length} image(s)
+												</span>
+											</div>
+
+											<button
+												type="button"
+												class="small-button"
+												class:active={!visible}
+												aria-pressed={visible}
+												aria-label={`${visible ? "Hide" : "Show"} ${template.name}`}
+												title={`${visible ? "Hide" : "Show"} template`}
+												onclick={() =>
+													toggleTemplateVisibility(
+														key,
+													)}
+											>
+												{visible ? "Hide" : "Show"}
+											</button>
+										</div>
+									{/each}
+								</div>
+							{:else}
+								<p class="muted">Loading source…</p>
+							{/if}
+						</div>
+					{/if}
+				</article>
+			{/each}
+		</section>
+
+		<section>
+			<h2>Notifications</h2>
+
+			<div class="setting-group">
+				<label class="setting-toggle">
+					<span class="setting-label">
+						<strong>System notification</strong>
+						<span>
+							Show a desktop notification when your pixel is
+							ready.
+						</span>
+					</span>
+					<input
+						type="checkbox"
+						checked={notificationsEnabled}
+						onchange={(event) =>
+							setNotificationsEnabled(
+								event.currentTarget.checked,
+							)}
+					/>
+				</label>
+
+				<button
+					type="button"
+					class="action"
+					onclick={sendTestNotification}
+					disabled={!notificationsEnabled}
+				>
+					Test notification
+				</button>
+
+				<div
+					class="setting-subgroup"
+					class:disabled={!notificationsEnabled}
+					aria-disabled={!notificationsEnabled}
+				>
+					<label class="setting-toggle">
+						<span class="setting-label">
+							<strong>Notification sound</strong>
+							<span>
+								Play a sound alongside the desktop notification.
+							</span>
+						</span>
+						<input
+							type="checkbox"
+							checked={soundEnabled}
+							disabled={!notificationsEnabled}
+							onchange={(event) =>
+								setSoundEnabled(event.currentTarget.checked)}
+						/>
+					</label>
+
+					{#if soundEnabled}
+						{#if addingSoundUrl}
+							<form
+								class="source-form"
+								onsubmit={(event) => {
+									event.preventDefault();
+									void saveNotificationSoundUrl();
+								}}
+							>
+								<input
+									type="url"
+									bind:value={soundUrlInput}
+									placeholder="https://example.com/notification.mp3"
+									aria-label="Notification sound URL"
+									aria-invalid={!!soundError}
+									disabled={!notificationsEnabled}
+									required
+								/>
+
+								{#if soundError}
+									<p class="error">{soundError}</p>
+								{/if}
+
+								<div class="form-actions">
+									<button
+										type="submit"
+										class="action"
+										disabled={!notificationsEnabled}
+									>
+										Save sound
+									</button>
+									<button
+										type="button"
+										class="small-button cancel-button"
+										onclick={cancelSoundUrlEdit}
+										disabled={!notificationsEnabled}
+									>
+										Cancel
+									</button>
+								</div>
+							</form>
+						{:else}
+							<div class="sound-configured">
+								<p class="source-url">{notificationSoundUrl}</p>
+
+								<div class="form-actions">
+									<button
+										type="button"
+										class="small-button"
+										onclick={() =>
+											void playNotificationSound()}
+										disabled={!notificationsEnabled ||
+											playingSound}
+									>
+										{playingSound
+											? "Playing…"
+											: "▶ Preview"}
+									</button>
+									<button
+										type="button"
+										class="small-button"
+										onclick={beginSoundUrlEdit}
+										disabled={!notificationsEnabled}
+									>
+										Change
+									</button>
+								</div>
+							</div>
+						{/if}
+					{/if}
+				</div>
+
+				{#if soundError && !addingSoundUrl}
+					<p class="error">{soundError}</p>
+				{/if}
+			</div>
+		</section>
+	</main>
+
+	<footer>Ludwig Canvas Overlay · v{__USERSCRIPT_VERSION__}</footer>
+</aside>
+
+<style>
+	.source-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.source-collapse {
+		display: flex;
+		align-items: center;
+		flex: 1;
+		min-width: 0;
+		gap: 7px;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.source-collapse strong {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.source-chevron {
+		flex: 0 0 12px;
+		color: #999;
+		font-size: 13px;
+	}
+
+	.source-actions {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: center;
+		gap: 5px;
+	}
+
+	.source-content {
+		margin-top: 9px;
+	}
+</style>
