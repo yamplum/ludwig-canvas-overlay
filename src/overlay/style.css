@@ -375,6 +375,10 @@ h2 {
 .source-url,
 .source-url {
     margin: 6px 0;
+
+    /* fix url overflow in chrome */
+    overflow-wrap: anywhere;
+    word-break: normal;
 }
 
 .update-notice {
