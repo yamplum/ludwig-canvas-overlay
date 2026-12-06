@@ -66,6 +66,38 @@ function rgbKey(r: number, g: number, b: number): string {
     return `${r},${g},${b}`;
 }
 
+function getTemplateFrameIndex(template: Template, now: number): number {
+    const frameCount = template.frameCount;
+    const frameWidth = template.frameWidth;
+    const secondsPerFrame = template.secondsPerFrame;
+    const startTimestamp = template.startTimestamp;
+
+    if (
+        !Number.isInteger(frameCount) ||
+        frameCount === undefined ||
+        frameCount <= 1 ||
+        typeof frameWidth !== "number" ||
+        !Number.isFinite(frameWidth) ||
+        frameWidth <= 0 ||
+        typeof secondsPerFrame !== "number" ||
+        !Number.isFinite(secondsPerFrame) ||
+        secondsPerFrame <= 0 ||
+        typeof startTimestamp !== "number" ||
+        !Number.isFinite(startTimestamp)
+    ) {
+        return 0;
+    }
+
+    if (now < startTimestamp) return 0;
+
+    // Animation stops on the final frame; it never wraps back to frame zero.
+    const elapsedFrames = Math.floor(
+        (now - startTimestamp) / secondsPerFrame,
+    );
+
+    return Math.min(frameCount - 1, Math.max(0, elapsedFrames));
+}
+
 export class TemplateRenderer {
     private overlay: HTMLCanvasElement;
     private context: CanvasRenderingContext2D;
@@ -83,6 +115,7 @@ export class TemplateRenderer {
     private sourceHeight = 0;
 
     private renderVersion = 0;
+    private animationTimer?: number;
 
     private highlightedInput?: HTMLInputElement;
     private highlight: HTMLDivElement;
@@ -470,8 +503,75 @@ export class TemplateRenderer {
         this.highlight.style.display = "none";
     }
 
+    private clearAnimationTimer() {
+        if (this.animationTimer !== undefined) {
+            window.clearTimeout(this.animationTimer);
+            this.animationTimer = undefined;
+        }
+    }
+
+    private scheduleAnimationRender() {
+        this.clearAnimationTimer();
+
+        const now = Date.now() / 1000;
+        let nextFrameTimestamp = Number.POSITIVE_INFINITY;
+
+        for (const template of this.templates) {
+            const frameCount = template.frameCount;
+            const secondsPerFrame = template.secondsPerFrame;
+            const startTimestamp = template.startTimestamp;
+
+            if (
+                !Number.isInteger(frameCount) ||
+                frameCount === undefined ||
+                frameCount <= 1 ||
+                typeof template.frameWidth !== "number" ||
+                !Number.isFinite(template.frameWidth) ||
+                template.frameWidth <= 0 ||
+                typeof secondsPerFrame !== "number" ||
+                !Number.isFinite(secondsPerFrame) ||
+                secondsPerFrame <= 0 ||
+                typeof startTimestamp !== "number" ||
+                !Number.isFinite(startTimestamp)
+            ) {
+                continue;
+            }
+
+            const currentFrame = getTemplateFrameIndex(template, now);
+
+            // There is no further boundary once the final frame is reached.
+            if (currentFrame >= frameCount - 1) continue;
+
+            const nextBoundary =
+                now < startTimestamp
+                    ? startTimestamp
+                    : startTimestamp + (currentFrame + 1) * secondsPerFrame;
+
+            nextFrameTimestamp = Math.min(
+                nextFrameTimestamp,
+                nextBoundary,
+            );
+        }
+
+        if (!Number.isFinite(nextFrameTimestamp)) return;
+
+        const delay = Math.max(0, (nextFrameTimestamp - now) * 1000);
+
+        // A small margin avoids firing just before the timestamp boundary.
+        this.animationTimer = window.setTimeout(() => {
+            this.animationTimer = undefined;
+            void this.render();
+        }, delay + 5);
+    }
+
     async render() {
+        this.clearAnimationTimer();
+
         const version = ++this.renderVersion;
+
+        // Use one timestamp for every source so layers cannot land on
+        // different animation frames if a frame boundary passes mid-render.
+        const renderTimestamp = Date.now() / 1000;
 
         // Every image belonging to a template is rendered at that template's
         // coordinates. Keeping each image as its own rendered entry also makes
@@ -481,15 +581,53 @@ export class TemplateRenderer {
                 try {
                     const image = await loadImage(url);
 
+                    const frameIndex = getTemplateFrameIndex(
+                        template,
+                        renderTimestamp,
+                    );
+                    const frameWidth =
+                        template.frameCount !== undefined &&
+                        template.frameCount > 1 &&
+                        typeof template.frameWidth === "number" &&
+                        Number.isFinite(template.frameWidth) &&
+                        template.frameWidth > 0
+                            ? template.frameWidth
+                            : image.naturalWidth;
+                    const sourceX = frameIndex * frameWidth;
+                    const cropWidth = Math.min(
+                        frameWidth,
+                        image.naturalWidth - sourceX,
+                    );
+
+                    if (cropWidth <= 0) {
+                        console.error(
+                            "[Ludwig] Animation frame is outside the source image:",
+                            template.name,
+                            url,
+                            frameIndex,
+                        );
+                        return null;
+                    }
+
                     const temp = document.createElement("canvas");
-                    temp.width = image.naturalWidth;
+                    temp.width = cropWidth;
                     temp.height = image.naturalHeight;
 
                     const tempContext = temp.getContext("2d");
 
                     if (!tempContext) return null;
 
-                    tempContext.drawImage(image, 0, 0);
+                    tempContext.drawImage(
+                        image,
+                        sourceX,
+                        0,
+                        cropWidth,
+                        image.naturalHeight,
+                        0,
+                        0,
+                        cropWidth,
+                        image.naturalHeight,
+                    );
 
                     const pixels = tempContext.getImageData(
                         0,
@@ -580,10 +718,13 @@ export class TemplateRenderer {
                 }
             }
         }
+
+        this.scheduleAnimationRender();
     }
 
     destroy() {
         this.renderVersion++;
+        this.clearAnimationTimer();
 
         this.resizeObserver.disconnect();
         this.attributeObserver.disconnect();

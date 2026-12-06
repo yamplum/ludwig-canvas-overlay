@@ -16,6 +16,8 @@ export interface Template {
     y: number;
     sources: string[];
     frameCount?: number;
+    frameWidth?: number;
+    secondsPerFrame?: number;
     startTimestamp?: number;
 }
 

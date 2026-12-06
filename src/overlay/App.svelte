@@ -21,6 +21,26 @@
 	const DEFAULT_NOTIFICATION_SOUND_URL =
 		"https://pxls.daavko.moe/sounds/wan-wan.mp3";
 
+	const MAX_TIMEOUT = 2_147_000_000;
+
+	interface AnimatedTemplate {
+		key: string;
+		template: Template;
+	}
+
+	interface ObservedFrame {
+		signature: string;
+		frame: number;
+	}
+
+	interface TemplateAnimationInfo {
+		frameCount: number;
+		frameWidth?: number;
+		frameIndex: number;
+		timingAvailable: boolean;
+		nextFrameIn?: number;
+	}
+
 	let open = $state(false);
 
 	let sources = $state<StoredTemplateSource[]>([]);
@@ -45,6 +65,11 @@
 	let soundError = $state("");
 	let addingSoundUrl = $state(false);
 	let playingSound = $state(false);
+
+	// Drives the visible countdowns in the template list.
+	let clockNow = $state(Date.now());
+	let frameNotificationTimer: number | undefined;
+	let lastObservedFrames = new Map<string, ObservedFrame>();
 
 	function setPanelOpen(value: boolean) {
 		open = value;
@@ -87,6 +112,15 @@
 		);
 	}
 
+	function getAnimatedTemplates(): AnimatedTemplate[] {
+		return sources.flatMap((source) =>
+			(source.templateSet?.templates ?? []).map((template, index) => ({
+				key: templateKey(source.id, index),
+				template,
+			})),
+		);
+	}
+
 	function toggleTemplateVisibility(key: string) {
 		templateVisibility = {
 			...templateVisibility,
@@ -119,6 +153,226 @@
 		} catch {
 			return;
 		}
+	}
+
+	function getFrameCount(template: Template): number | undefined {
+		return Number.isInteger(template.frameCount) &&
+			template.frameCount !== undefined &&
+			template.frameCount > 1
+			? template.frameCount
+			: undefined;
+	}
+
+	function getCurrentFrameIndex(template: Template, nowSeconds: number): number {
+		const frameCount = getFrameCount(template);
+		const secondsPerFrame = template.secondsPerFrame;
+		const startTimestamp = template.startTimestamp;
+
+		if (
+			frameCount === undefined ||
+			typeof template.frameWidth !== "number" ||
+			!Number.isFinite(template.frameWidth) ||
+			template.frameWidth <= 0 ||
+			typeof secondsPerFrame !== "number" ||
+			!Number.isFinite(secondsPerFrame) ||
+			secondsPerFrame <= 0 ||
+			typeof startTimestamp !== "number" ||
+			!Number.isFinite(startTimestamp)
+		) {
+			return 0;
+		}
+
+		if (nowSeconds < startTimestamp) return 0;
+
+		const elapsedFrames = Math.floor(
+			(nowSeconds - startTimestamp) / secondsPerFrame,
+		);
+
+		// Animations are one-shot: the final frame persists indefinitely.
+		return Math.min(frameCount - 1, Math.max(0, elapsedFrames));
+	}
+
+	function getTemplateAnimationInfo(
+		template: Template,
+		nowMilliseconds: number,
+	): TemplateAnimationInfo | undefined {
+		const frameCount = getFrameCount(template);
+		if (frameCount === undefined) return undefined;
+
+		const frameWidth =
+			typeof template.frameWidth === "number" &&
+			Number.isFinite(template.frameWidth) &&
+			template.frameWidth > 0
+				? template.frameWidth
+				: undefined;
+
+		const secondsPerFrame = template.secondsPerFrame;
+		const startTimestamp = template.startTimestamp;
+		const hasTiming =
+			typeof secondsPerFrame === "number" &&
+			Number.isFinite(secondsPerFrame) &&
+			secondsPerFrame > 0 &&
+			typeof startTimestamp === "number" &&
+			Number.isFinite(startTimestamp);
+
+		const nowSeconds = nowMilliseconds / 1000;
+		const frameIndex = getCurrentFrameIndex(template, nowSeconds);
+
+		if (!hasTiming || frameWidth === undefined) {
+			return {
+				frameCount,
+				frameWidth,
+				frameIndex,
+				timingAvailable: false,
+			};
+		}
+
+		if (frameIndex >= frameCount - 1) {
+			return {
+				frameCount,
+				frameWidth,
+				frameIndex,
+				timingAvailable: true,
+			};
+		}
+
+		const nextBoundary = startTimestamp! + (frameIndex + 1) * secondsPerFrame!;
+
+		return {
+			frameCount,
+			frameWidth,
+			frameIndex,
+			timingAvailable: true,
+			nextFrameIn: Math.max(0, nextBoundary - nowSeconds),
+		};
+	}
+
+	function formatDuration(totalSeconds: number): string {
+		const seconds = Math.max(0, Math.ceil(totalSeconds));
+		const days = Math.floor(seconds / 86400);
+		const hours = Math.floor((seconds % 86400) / 3600);
+		const minutes = Math.floor((seconds % 3600) / 60);
+		const remainingSeconds = seconds % 60;
+		const time = [hours, minutes, remainingSeconds]
+			.map((part) => String(part).padStart(2, "0"))
+			.join(":");
+
+		return days > 0 ? `${days}d ${time}` : time;
+	}
+
+	function getAnimationSignature(template: Template): string {
+		return [
+			template.frameCount ?? "",
+			template.frameWidth ?? "",
+			template.secondsPerFrame ?? "",
+			template.startTimestamp ?? "",
+		].join(":");
+	}
+
+	function getNextFrameTimestamp(
+		template: Template,
+		nowSeconds: number,
+	): number | undefined {
+		const frameCount = getFrameCount(template);
+		const secondsPerFrame = template.secondsPerFrame;
+		const startTimestamp = template.startTimestamp;
+
+		if (
+			frameCount === undefined ||
+			typeof template.frameWidth !== "number" ||
+			!Number.isFinite(template.frameWidth) ||
+			template.frameWidth <= 0 ||
+			typeof secondsPerFrame !== "number" ||
+			!Number.isFinite(secondsPerFrame) ||
+			secondsPerFrame <= 0 ||
+			typeof startTimestamp !== "number" ||
+			!Number.isFinite(startTimestamp)
+		) {
+			return undefined;
+		}
+
+		const currentFrame = getCurrentFrameIndex(template, nowSeconds);
+		if (currentFrame >= frameCount - 1) return undefined;
+
+		return startTimestamp + (currentFrame + 1) * secondsPerFrame;
+	}
+
+	function clearFrameNotificationTimer() {
+		if (frameNotificationTimer !== undefined) {
+			window.clearTimeout(frameNotificationTimer);
+			frameNotificationTimer = undefined;
+		}
+	}
+
+	function scheduleFrameNotifications(templates: AnimatedTemplate[]) {
+		clearFrameNotificationTimer();
+
+		const nowSeconds = Date.now() / 1000;
+		const activeKeys = new Set<string>();
+		let nextBoundary = Number.POSITIVE_INFINITY;
+
+		for (const item of templates) {
+			activeKeys.add(item.key);
+			const signature = getAnimationSignature(item.template);
+			const previous = lastObservedFrames.get(item.key);
+
+			if (!previous || previous.signature !== signature) {
+				lastObservedFrames.set(item.key, {
+					signature,
+					frame: getCurrentFrameIndex(item.template, nowSeconds),
+				});
+			}
+
+			const boundary = getNextFrameTimestamp(item.template, nowSeconds);
+			if (boundary !== undefined && boundary > nowSeconds) {
+				nextBoundary = Math.min(nextBoundary, boundary);
+			}
+		}
+
+		for (const key of lastObservedFrames.keys()) {
+			if (!activeKeys.has(key)) lastObservedFrames.delete(key);
+		}
+
+		if (!Number.isFinite(nextBoundary)) return;
+
+		const delay = Math.max(0, (nextBoundary - nowSeconds) * 1000);
+		frameNotificationTimer = window.setTimeout(() => {
+			frameNotificationTimer = undefined;
+			checkFrameChanges(templates);
+		}, Math.min(delay + 25, MAX_TIMEOUT));
+	}
+
+	function checkFrameChanges(templates: AnimatedTemplate[]) {
+		const nowSeconds = Date.now() / 1000;
+
+		for (const item of templates) {
+			const signature = getAnimationSignature(item.template);
+			const currentFrame = getCurrentFrameIndex(item.template, nowSeconds);
+			const previous = lastObservedFrames.get(item.key);
+
+			if (!previous || previous.signature !== signature) {
+				lastObservedFrames.set(item.key, {
+					signature,
+					frame: currentFrame,
+				});
+				continue;
+			}
+
+			if (currentFrame > previous.frame) {
+				lastObservedFrames.set(item.key, {
+					signature,
+					frame: currentFrame,
+				});
+				notifyFrameChanged(item.template, currentFrame);
+			} else if (currentFrame < previous.frame) {
+				lastObservedFrames.set(item.key, {
+					signature,
+					frame: currentFrame,
+				});
+			}
+		}
+
+		scheduleFrameNotifications(templates);
 	}
 
 	async function discoverWhitelistedSources(
@@ -199,9 +453,9 @@
 					result.contentHash === source.contentHash
 						? undefined
 						: {
-								templateSet: result.templateSet,
-								contentHash: result.contentHash,
-							},
+							templateSet: result.templateSet,
+							contentHash: result.contentHash,
+						},
 				lastCheckedAt: Date.now(),
 			};
 
@@ -359,32 +613,36 @@
 		}
 	}
 
-	function sendTestNotification() {
-		if (notificationsEnabled) {
-			GM_notification({
-				title: "Ludwig Canvas",
-				text: "Your pixel is ready!",
-				timeout: 10000,
-			});
-		}
+	function sendNotification(title: string, text: string) {
+		if (!notificationsEnabled) return;
+
+		GM_notification({
+			title,
+			text,
+			timeout: 10000,
+		});
 
 		if (soundEnabled) {
 			void playNotificationSound();
 		}
 	}
 
-	function notifyPixelReady() {
-		if (notificationsEnabled) {
-			GM_notification({
-				title: "Ludwig Canvas",
-				text: "Your pixel is ready!",
-				timeout: 10000,
-			});
-		}
+	function sendTestNotification() {
+		sendNotification("Ludwig Canvas", "Your pixel is ready!");
+	}
 
-		if (soundEnabled) {
-			void playNotificationSound();
-		}
+	function notifyPixelReady() {
+		sendNotification("Ludwig Canvas", "Your pixel is ready!");
+	}
+
+	function notifyFrameChanged(template: Template, frameIndex: number) {
+		const frameCount = getFrameCount(template);
+		if (!frameCount) return;
+
+		sendNotification(
+			"Ludwig Canvas · Template updated",
+			`${template.name}: frame ${frameIndex + 1}/${frameCount}`,
+		);
 	}
 
 	function readPixelReady(): boolean | undefined {
@@ -524,6 +782,9 @@
 
 		const pixelReadyObserver = startPixelReadyObserver();
 		const donateButtonObserver = startDonateButtonObserver();
+		const clockInterval = window.setInterval(() => {
+			clockNow = Date.now();
+		}, 1000);
 
 		async function initialize() {
 			try {
@@ -559,6 +820,9 @@
 		return () => {
 			cancelled = true;
 			window.clearInterval(interval);
+			window.clearInterval(clockInterval);
+			clearFrameNotificationTimer();
+			lastObservedFrames.clear();
 			pixelReadyObserver.disconnect();
 			donateButtonObserver.disconnect();
 			document.getElementById("ludwig-donate-button-style")?.remove();
@@ -573,6 +837,11 @@
 		console.log("[Ludwig] App sending templates:", templates.length);
 
 		controller?.setTemplates(templates);
+	});
+
+	$effect(() => {
+		const animatedTemplates = getAnimatedTemplates();
+		scheduleFrameNotifications(animatedTemplates);
 	});
 </script>
 
@@ -735,7 +1004,7 @@
 										<button
 											class="small-button update-button"
 											onclick={() =>
-												void acceptUpdate(source)}
+											void acceptUpdate(source)}
 										>
 											Update source
 										</button>
@@ -750,6 +1019,8 @@
 										)}
 										{@const visible =
 											templateVisibility[key] !== false}
+										{@const animation =
+											getTemplateAnimationInfo(template, clockNow)}
 
 										<div
 											class="template-row"
@@ -777,6 +1048,41 @@
 													{template.x}, {template.y}
 													· {template.sources.length} image(s)
 												</span>
+                                                {#if animation}
+                                                    <div class="template-animation-info">
+                                                        <div class="animation-status">
+                                                            <strong class="animation-frame">
+                                                                Frame {animation.frameIndex + 1}
+                                                                <span>of {animation.frameCount}</span>
+                                                            </strong>
+
+                                                            {#if !animation.timingAvailable}
+                                                                <span class="animation-countdown">Timing unavailable</span>
+                                                            {:else if animation.nextFrameIn === undefined}
+                                                                <span class="animation-countdown final-frame">Final frame</span>
+                                                            {:else}
+                                                                <span class="animation-countdown">
+                                                                    Next frame in
+                                                                    <strong>{formatDuration(animation.nextFrameIn)}</strong>
+                                                                </span>
+                                                            {/if}
+                                                        </div>
+
+                                                        <div
+                                                            class="animation-progress"
+                                                            role="progressbar"
+                                                            aria-label={`Frame ${animation.frameIndex + 1} of ${animation.frameCount}`}
+                                                            aria-valuemin="1"
+                                                            aria-valuemax={animation.frameCount}
+                                                            aria-valuenow={animation.frameIndex + 1}
+                                                        >
+                                                            <div
+                                                                class="animation-progress-fill"
+                                                                style={`width: ${(animation.frameIndex + 1) / animation.frameCount * 100}%`}
+                                                            ></div>
+                                                        </div>
+                                                    </div>
+                                                {/if}
 											</div>
 
 											<button
@@ -787,9 +1093,7 @@
 												aria-label={`${visible ? "Hide" : "Show"} ${template.name}`}
 												title={`${visible ? "Hide" : "Show"} template`}
 												onclick={() =>
-													toggleTemplateVisibility(
-														key,
-													)}
+												toggleTemplateVisibility(key)}
 											>
 												{visible ? "Hide" : "Show"}
 											</button>
@@ -814,7 +1118,7 @@
 						<strong>System notification</strong>
 						<span>
 							Show a desktop notification when your pixel is
-							ready.
+							ready or a template changes frame.
 						</span>
 					</span>
 					<input
@@ -845,7 +1149,7 @@
 						<span class="setting-label">
 							<strong>Notification sound</strong>
 							<span>
-								Play a sound alongside the desktop notification.
+								Play a sound alongside desktop notifications.
 							</span>
 						</span>
 						<input
@@ -909,11 +1213,11 @@
 										onclick={() =>
 											void playNotificationSound()}
 										disabled={!notificationsEnabled ||
-											playingSound}
+										playingSound}
 									>
 										{playingSound
-											? "Playing…"
-											: "▶ Preview"}
+										? "Playing…"
+										: "▶ Preview"}
 									</button>
 									<button
 										type="button"
@@ -939,47 +1243,3 @@
 	<footer>Ludwig Canvas Overlay · v{__USERSCRIPT_VERSION__}</footer>
 </aside>
 
-<style>
-	.source-header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-	}
-
-	.source-collapse {
-		display: flex;
-		align-items: center;
-		flex: 1;
-		min-width: 0;
-		gap: 7px;
-		padding: 0;
-		border: 0;
-		background: transparent;
-		color: inherit;
-		text-align: left;
-		cursor: pointer;
-	}
-
-	.source-collapse strong {
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
-
-	.source-chevron {
-		flex: 0 0 12px;
-		color: #999;
-		font-size: 13px;
-	}
-
-	.source-actions {
-		display: flex;
-		flex: 0 0 auto;
-		align-items: center;
-		gap: 5px;
-	}
-
-	.source-content {
-		margin-top: 9px;
-	}
-</style>

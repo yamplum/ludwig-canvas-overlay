@@ -87,6 +87,14 @@ export function parseTemplateSet(data: unknown): TemplateSet {
                 typeof template.frameCount === "number"
                     ? template.frameCount
                     : undefined,
+            frameWidth:
+                typeof template.frameWidth === "number"
+                    ? template.frameWidth
+                    : undefined,
+            secondsPerFrame:
+                typeof template.secondsPerFrame === "number"
+                    ? template.secondsPerFrame
+                    : undefined,
             startTimestamp:
                 typeof template.startTimestamp === "number"
                     ? template.startTimestamp
