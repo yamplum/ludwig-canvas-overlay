@@ -33,6 +33,8 @@ export default defineConfig({
                 ],
 
                 connect: ["*"],
+
+                "run-at": "document-idle",
             },
         }),
     ],
