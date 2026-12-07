@@ -1,10 +1,22 @@
 import { GM_xmlhttpRequest } from "$";
 
-export function fetchText(url: string): Promise<string> {
+export function fetchText(
+    url: string,
+    options: { forceRefresh?: boolean } = {},
+): Promise<string> {
     return new Promise((resolve, reject) => {
         GM_xmlhttpRequest({
             method: "GET",
             url,
+            ...(options.forceRefresh
+                ? {
+                      headers: {
+                          "Cache-Control": "no-cache, no-store, max-age=0",
+                          Pragma: "no-cache",
+                          Expires: "0",
+                      },
+                  }
+                : {}),
             timeout: 15000,
 
             onload(response) {

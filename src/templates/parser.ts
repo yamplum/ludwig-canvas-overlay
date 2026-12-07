@@ -22,8 +22,9 @@ export async function fetchTemplateSet(url: string): Promise<TemplateSet> {
 
 export async function fetchTemplateSetSnapshot(
     url: string,
+    options: { forceRefresh?: boolean } = {},
 ): Promise<FetchedTemplateSet> {
-    const text = await fetchText(url);
+    const text = await fetchText(url, options);
 
     let data: unknown;
 
@@ -109,7 +110,10 @@ export function parseTemplateSet(data: unknown): TemplateSet {
             if (typeof item !== "object" || item === null) return [];
 
             const entry = item as Record<string, unknown>;
-            if (typeof entry.name !== "string" || typeof entry.url !== "string") {
+            if (
+                typeof entry.name !== "string" ||
+                typeof entry.url !== "string"
+            ) {
                 return [];
             }
 

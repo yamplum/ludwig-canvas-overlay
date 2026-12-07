@@ -10,7 +10,7 @@
 	import { fetchTemplateSetSnapshot } from "../templates/parser";
 	import { CanvasOverlayController } from "../templates/controller";
 
-	const UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000;
+	const UPDATE_CHECK_INTERVAL = 5 * 60 * 1000;
 
 	const PANEL_OPEN_KEY = "panelOpen";
 	const COLLAPSED_SOURCES_KEY = "collapsedSources";
@@ -399,6 +399,7 @@
 	async function discoverWhitelistedSources(
 		parent: StoredTemplateSource,
 		templateSet: TemplateSet,
+		forceRefresh = false,
 	) {
 		const additions: StoredTemplateSource[] = [];
 
@@ -427,16 +428,23 @@
 		await saveSources(sources);
 
 		for (const source of additions) {
-			void loadSource(source, false);
+			void loadSource(source, false, forceRefresh);
 		}
 	}
 
 	async function loadSource(
 		source: StoredTemplateSource,
 		discoverWhitelist = !source.parentUrl,
+		forceRefresh = false,
 	) {
+		if (!source.url || checking[source.id]) return;
+
+		checking = { ...checking, [source.id]: true };
+
 		try {
-			const result = await fetchTemplateSetSnapshot(source.url);
+			const result = await fetchTemplateSetSnapshot(source.url, {
+				forceRefresh,
+			});
 
 			const updated: StoredTemplateSource = {
 				...source,
@@ -450,13 +458,21 @@
 			setError(source.url);
 
 			if (discoverWhitelist) {
-				await discoverWhitelistedSources(updated, result.templateSet);
+				await discoverWhitelistedSources(
+					updated,
+					result.templateSet,
+					forceRefresh,
+				);
 			}
 		} catch (error) {
 			setError(
 				source.url,
 				error instanceof Error ? error.message : String(error),
 			);
+		} finally {
+			const next = { ...checking };
+			delete next[source.id];
+			checking = next;
 		}
 	}
 
@@ -819,14 +835,10 @@
 				sources = storedSources;
 
 				for (const source of storedSources) {
-					if (!source.templateSet || !source.contentHash) {
-						void loadSource(source, !source.parentUrl);
-					} else if (
-						!source.lastCheckedAt ||
-						Date.now() - source.lastCheckedAt >=
-							UPDATE_CHECK_INTERVAL
-					) {
-						void checkForUpdates(source);
+					// Fetch the live source on every page load. The stored snapshot is
+					// retained if the URL cannot be reached.
+					if (source.url) {
+						void loadSource(source, !source.parentUrl, true);
 					}
 				}
 			} catch (error) {
@@ -838,7 +850,11 @@
 
 		const interval = window.setInterval(() => {
 			for (const source of sources) {
-				if (source.contentHash) void checkForUpdates(source);
+				if (source.contentHash) {
+					void checkForUpdates(source);
+				} else if (source.url) {
+					void loadSource(source, !source.parentUrl);
+				}
 			}
 		}, UPDATE_CHECK_INTERVAL);
 
