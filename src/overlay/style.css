@@ -158,6 +158,71 @@ h2 {
     color: white;
 }
 
+
+/* Visibility controls */
+.global-visibility-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.global-visibility-row h2 {
+    margin: 0;
+    line-height: 30px;
+}
+
+.visibility-button {
+    display: inline-flex;
+    flex: 0 0 30px;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #999;
+    cursor: pointer;
+    transition:
+        background 120ms ease,
+        border-color 120ms ease,
+        color 120ms ease;
+}
+
+.visibility-button svg {
+    width: 17px;
+    height: 17px;
+}
+
+.visibility-button:hover {
+    border-color: #444;
+    background: #303030;
+    color: #eee;
+}
+
+.visibility-button[aria-pressed="false"] {
+    color: #c58b8b;
+}
+
+.visibility-button[aria-pressed="false"]:hover {
+    border-color: #604040;
+    background: #3a2929;
+    color: #efaaaa;
+}
+
+.visibility-button:focus-visible {
+    outline: 2px solid #83b995;
+    outline-offset: 2px;
+}
+
+.template-row .visibility-button {
+    align-self: center;
+    margin-left: auto;
+}
+
 .close,
 .small-button,
 .toggle,
@@ -306,6 +371,40 @@ h2 {
 
 .source-collapse:hover .source-chevron {
     border-color: #ddd;
+}
+
+.source-actions > .small-button:not(.remove-confirm) {
+    display: inline-flex;
+    flex: 0 0 30px;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #999;
+    transition:
+        background 120ms ease,
+        border-color 120ms ease,
+        color 120ms ease;
+}
+
+.source-actions > .small-button:not(.remove-confirm):hover {
+    border-color: #444;
+    background: #303030;
+    color: #eee;
+}
+
+.source-actions > .small-button.remove-button {
+    color: #c77b7b;
+}
+
+.source-actions > .small-button.remove-button:hover {
+    border-color: #604040;
+    background: #3a2929;
+    color: #efaaaa;
 }
 
 .source-actions {

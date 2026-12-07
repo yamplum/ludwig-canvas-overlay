@@ -53,6 +53,8 @@
 	let templateUrl = $state("");
 	let sourceUrlError = $state("");
 
+	let allTemplatesVisible = $state(true);
+	let sourceVisibility = $state<Record<string, boolean>>({});
 	let templateVisibility = $state<Record<string, boolean>>({});
 
 	let controller = $state<CanvasOverlayController | undefined>(undefined);
@@ -104,12 +106,16 @@
 	}
 
 	function getAllTemplates(): Template[] {
-		return sources.flatMap((source) =>
-			(source.templateSet?.templates ?? []).filter(
+		if (!allTemplatesVisible) return [];
+
+		return sources.flatMap((source) => {
+			if (sourceVisibility[source.id] === false) return [];
+
+			return (source.templateSet?.templates ?? []).filter(
 				(_, index) =>
 					templateVisibility[templateKey(source.id, index)] !== false,
-			),
-		);
+			);
+		});
 	}
 
 	function getAnimatedTemplates(): AnimatedTemplate[] {
@@ -119,6 +125,21 @@
 				template,
 			})),
 		);
+	}
+
+	function isSourceVisible(sourceId: string): boolean {
+		return sourceVisibility[sourceId] !== false;
+	}
+
+	function toggleSourceVisibility(sourceId: string) {
+		sourceVisibility = {
+			...sourceVisibility,
+			[sourceId]: !isSourceVisible(sourceId),
+		};
+	}
+
+	function toggleAllTemplatesVisibility() {
+		allTemplatesVisible = !allTemplatesVisible;
 	}
 
 	function toggleTemplateVisibility(key: string) {
@@ -545,6 +566,10 @@
 		collapsedSources = next;
 		void GM_setValue(COLLAPSED_SOURCES_KEY, next);
 
+		const nextVisibility = { ...sourceVisibility };
+		delete nextVisibility[source.id];
+		sourceVisibility = nextVisibility;
+
 		confirmingSourceRemoval = undefined;
 	}
 
@@ -873,7 +898,26 @@
 
 	<main>
 		<section>
-			<h2>Template sources</h2>
+			<div class="global-visibility-row">
+				<h2>Template sources</h2>
+				<button
+					type="button"
+					class="small-button visibility-button"
+					class:active={!allTemplatesVisible}
+					aria-pressed={allTemplatesVisible}
+					aria-label={allTemplatesVisible ? "Hide all templates" : "Show all templates"}
+					title={allTemplatesVisible ? "Hide all templates" : "Show all templates"}
+					onclick={toggleAllTemplatesVisibility}
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" style="width: 1.1em; height: 1.1em; display: block;">
+						<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+						<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+						{#if !allTemplatesVisible}
+							<path d="m4 4 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+						{/if}
+					</svg>
+				</button>
+			</div>
 
 			{#if addingSource}
 				<form
@@ -938,6 +982,24 @@
 						</button>
 
 						<div class="source-actions">
+							<button
+								type="button"
+								class="small-button visibility-button"
+								class:active={!isSourceVisible(source.id)}
+								aria-pressed={isSourceVisible(source.id)}
+								aria-label={`${isSourceVisible(source.id) ? "Hide" : "Show"} all templates in this source`}
+								title={`${isSourceVisible(source.id) ? "Hide" : "Show"} source templates`}
+								onclick={() => toggleSourceVisibility(source.id)}
+							>
+								<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" style="width: 1.1em; height: 1.1em; display: block;">
+									<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+									<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+									{#if !isSourceVisible(source.id)}
+										<path d="m4 4 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+									{/if}
+								</svg>
+							</button>
+
 							{#if source.contentHash}
 								<button
 									class="small-button"
@@ -1086,17 +1148,22 @@
 											</div>
 
 											<button
-												type="button"
-												class="small-button"
-												class:active={!visible}
-												aria-pressed={visible}
-												aria-label={`${visible ? "Hide" : "Show"} ${template.name}`}
-												title={`${visible ? "Hide" : "Show"} template`}
-												onclick={() =>
-												toggleTemplateVisibility(key)}
-											>
-												{visible ? "Hide" : "Show"}
-											</button>
+								type="button"
+								class="small-button visibility-button"
+								class:active={!visible}
+								aria-pressed={visible}
+								aria-label={`${visible ? "Hide" : "Show"} ${template.name}`}
+								title={`${visible ? "Hide" : "Show"} template`}
+								onclick={() => toggleTemplateVisibility(key)}
+							>
+								<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" style="width: 1.1em; height: 1.1em; display: block;">
+									<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+									<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+									{#if !visible}
+										<path d="m4 4 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+									{/if}
+								</svg>
+							</button>
 										</div>
 									{/each}
 								</div>
