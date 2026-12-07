@@ -20,6 +20,8 @@
 	const FOCUS_MODE_KEY = "focusModeEnabled";
 	const TEMPLATE_DISPLAY_MODE_KEY = "templateDisplayMode";
 	const FOCUS_DIM_MODE_KEY = "focusDimMode";
+	const KEEP_CANVAS_VISIBLE_DURING_REFRESH_KEY =
+		"keepCanvasVisibleDuringRefresh";
 
 	const DEFAULT_NOTIFICATION_SOUND_URL =
 		"https://pxls.daavko.moe/sounds/wan-wan.mp3";
@@ -67,6 +69,7 @@
 	let focusMode = $state(false);
 	let templateDisplayMode = $state<"off" | "half" | "full">("half");
 	let focusDimMode = $state<"partial" | "full">("partial");
+	let keepCanvasVisibleDuringRefresh = $state(false);
 	let templateCoverage = $state<TemplateCoverage>({
 		coveredPixels: 0,
 		totalPixels: 0,
@@ -106,6 +109,11 @@
 	function setFocusDimMode(value: "partial" | "full") {
 		focusDimMode = value;
 		void GM_setValue(FOCUS_DIM_MODE_KEY, value);
+	}
+
+	function setKeepCanvasVisibleDuringRefresh(value: boolean) {
+		keepCanvasVisibleDuringRefresh = value;
+		void GM_setValue(KEEP_CANVAS_VISIBLE_DURING_REFRESH_KEY, value);
 	}
 
 	function setNotificationsEnabled(value: boolean) {
@@ -843,6 +851,10 @@
 			"partial",
 		);
 		focusDimMode = savedFocusDimMode === "full" ? "full" : "partial";
+		keepCanvasVisibleDuringRefresh = GM_getValue<boolean>(
+			KEEP_CANVAS_VISIBLE_DURING_REFRESH_KEY,
+			false,
+		);
 
 		collapsedSources = GM_getValue<Record<string, boolean>>(
 			COLLAPSED_SOURCES_KEY,
@@ -990,6 +1002,7 @@
 			focusMode,
 			templateDisplayMode,
 			focusDimMode,
+			keepCanvasVisibleDuringRefresh,
 		});
 	});
 
@@ -1506,6 +1519,24 @@
 						</select>
 					</label>
 				</div>
+
+				<label class="setting-toggle">
+					<span class="setting-label">
+						<strong>Keep canvas visible during refresh</strong>
+						<span>
+							Keep the live canvas visible while the replacement
+							snapshot image loads.
+						</span>
+					</span>
+					<input
+						type="checkbox"
+						checked={keepCanvasVisibleDuringRefresh}
+						onchange={(event) =>
+							setKeepCanvasVisibleDuringRefresh(
+								event.currentTarget.checked,
+							)}
+					/>
+				</label>
 			</div>
 		</section>
 

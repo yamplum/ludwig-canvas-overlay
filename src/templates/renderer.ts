@@ -8,6 +8,7 @@ export interface RenderOptions {
     focusMode?: boolean;
     templateDisplayMode?: "off" | "half" | "full";
     focusDimMode?: "partial" | "full";
+    keepCanvasVisibleDuringRefresh?: boolean;
 }
 
 interface RenderedTemplate {
@@ -413,6 +414,8 @@ export class TemplateRenderer {
     private overlay: HTMLCanvasElement;
     private context: CanvasRenderingContext2D;
 
+    private refreshSnapshot: HTMLCanvasElement;
+
     private attributeObserver: MutationObserver;
     private overlayParent: HTMLElement;
     private previousOverlayParentPosition: string | undefined;
@@ -439,6 +442,51 @@ export class TemplateRenderer {
     private selectedTemplate?: Template;
     private options: Partial<RenderOptions> = {};
 
+    private captureRefreshSnapshot() {
+        if (this.options.keepCanvasVisibleDuringRefresh !== true) return;
+
+        const width = this.source.width;
+        const height = this.source.height;
+
+        if (width <= 0 || height <= 0) return;
+
+        try {
+            this.refreshSnapshot.width = width;
+            this.refreshSnapshot.height = height;
+
+            const context = this.refreshSnapshot.getContext("2d");
+            if (!context) return;
+
+            context.clearRect(0, 0, width, height);
+            context.drawImage(this.source, 0, 0, width, height);
+
+            this.refreshSnapshot.style.display = "block";
+        } catch (error) {
+            console.warn(
+                "[Ludwig] Could not capture canvas before refresh:",
+                error,
+            );
+        }
+    }
+
+    private syncRefreshSnapshot() {
+        const wrapper = this.source.parentElement;
+        const isRefreshing = wrapper?.classList.contains("invisible") === true;
+
+        if (
+            isRefreshing &&
+            this.options.keepCanvasVisibleDuringRefresh === true
+        ) {
+            // Capture only when entering the refresh state. Do not overwrite
+            // the snapshot with the potentially blank canvas afterward.
+            if (this.refreshSnapshot.style.display !== "block") {
+                this.captureRefreshSnapshot();
+            }
+        } else {
+            this.refreshSnapshot.style.display = "none";
+        }
+    }
+
     constructor(
         private source: HTMLCanvasElement,
         private onTemplateSelected?: (template: Template | undefined) => void,
@@ -464,6 +512,27 @@ export class TemplateRenderer {
             overlayParent.style.position = "relative";
         }
 
+        // This canvas preserves the last visible board while the site's
+        // canvas wrapper is hidden during a refresh. It is deliberately
+        // outside that wrapper so the site's `invisible` class cannot hide it.
+        this.refreshSnapshot = document.createElement("canvas");
+        this.refreshSnapshot.className = "ludwig-refresh-snapshot";
+
+        Object.assign(this.refreshSnapshot.style, {
+            position: "absolute",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            objectPosition: "center",
+            pointerEvents: "none",
+            imageRendering: "pixelated",
+            zIndex: "2147483645",
+            display: "none",
+        });
+
+        this.overlayParent.appendChild(this.refreshSnapshot);
+
         this.overlay = document.createElement("canvas");
         this.overlay.className = "ludwig-template-overlay";
 
@@ -482,6 +551,7 @@ export class TemplateRenderer {
         const context = this.overlay.getContext("2d");
 
         if (!context) {
+            this.refreshSnapshot.remove();
             throw new Error("Could not create overlay canvas context");
         }
 
@@ -510,6 +580,17 @@ export class TemplateRenderer {
             let siblingChanged = false;
 
             for (const record of records) {
+                // The canvas wrapper's class is the site's refresh signal.
+                // Capture immediately when `invisible` is applied, and hide
+                // our snapshot again when the class is removed.
+                if (
+                    record.type === "attributes" &&
+                    record.target === this.source.parentElement &&
+                    record.attributeName === "class"
+                ) {
+                    this.syncRefreshSnapshot();
+                }
+
                 if (record.type !== "childList") continue;
 
                 siblingChanged = true;
@@ -563,6 +644,11 @@ export class TemplateRenderer {
             attributeFilter: ["width", "height", "class", "style"],
         });
 
+        this.attributeObserver.observe(source.parentElement, {
+            attributes: true,
+            attributeFilter: ["class"],
+        });
+
         this.attributeObserver.observe(this.overlayParent, {
             childList: true,
         });
@@ -587,6 +673,7 @@ export class TemplateRenderer {
         window.addEventListener("resize", this.handleWindowGeometryChange);
 
         this.syncDimensions();
+        this.syncRefreshSnapshot();
     }
 
     private handleBoardImageLoad = () => {
@@ -763,6 +850,8 @@ export class TemplateRenderer {
             ...this.options,
             ...options,
         };
+
+        this.syncRefreshSnapshot();
 
         const focusMode = this.options.focusMode === true;
         // Outside focus mode, templates always use their normal 50% rendering.
@@ -1355,6 +1444,7 @@ export class TemplateRenderer {
         window.removeEventListener("resize", this.handleWindowGeometryChange);
 
         this.highlight.remove();
+        this.refreshSnapshot.remove();
         this.overlay.remove();
 
         if (this.previousOverlayParentPosition !== undefined) {
