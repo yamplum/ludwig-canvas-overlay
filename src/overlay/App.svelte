@@ -838,7 +838,10 @@
 			savedTemplateDisplayMode === "full"
 				? savedTemplateDisplayMode
 				: "half";
-		const savedFocusDimMode = GM_getValue<string>(FOCUS_DIM_MODE_KEY, "partial");
+		const savedFocusDimMode = GM_getValue<string>(
+			FOCUS_DIM_MODE_KEY,
+			"partial",
+		);
 		focusDimMode = savedFocusDimMode === "full" ? "full" : "partial";
 
 		collapsedSources = GM_getValue<Record<string, boolean>>(
@@ -1076,12 +1079,21 @@
 			<div class="template-coverage">
 				<span class="setting-label">
 					<strong>Template area</strong>
-					<span>Unique canvas pixels covered by enabled templates.</span>
+					<span>
+						Unique canvas pixels covered by enabled templates.
+					</span>
 				</span>
 				<span class="template-coverage-value">
 					{#if templateCoverage.totalPixels > 0}
-						{templateCoverage.coveredPixels.toLocaleString()} / {templateCoverage.totalPixels.toLocaleString()} px
-						<span>{((templateCoverage.coveredPixels / templateCoverage.totalPixels) * 100).toFixed(2)}%</span>
+						{templateCoverage.coveredPixels.toLocaleString()} / {templateCoverage.totalPixels.toLocaleString()}
+						px
+						<span>
+							{(
+								(templateCoverage.coveredPixels /
+									templateCoverage.totalPixels) *
+								100
+							).toFixed(2)}%
+						</span>
 					{:else}
 						Waiting for canvas…
 					{/if}
@@ -1444,7 +1456,6 @@
 					/>
 				</label>
 
-
 				<div
 					class="setting-subgroup"
 					class:disabled={!focusMode}
@@ -1453,13 +1464,19 @@
 					<label class="setting-toggle">
 						<span class="setting-label">
 							<strong>Dimming</strong>
-							<span>Choose how strongly areas outside templates are dimmed.</span>
+							<span>
+								Choose how strongly areas outside templates are
+								dimmed.
+							</span>
 						</span>
 						<select
 							value={focusDimMode}
 							disabled={!focusMode}
 							onchange={(event) =>
-								setFocusDimMode(event.currentTarget.value as "partial" | "full")}
+								setFocusDimMode(
+									event.currentTarget.value as
+										"partial" | "full",
+								)}
 						>
 							<option value="partial">Partial dim</option>
 							<option value="full">Full dim</option>
@@ -1470,7 +1487,8 @@
 						<span class="setting-label">
 							<strong>Template visibility</strong>
 							<span>
-								Choose whether templates are hidden, shown at 50%, or fill each cell.
+								Choose whether templates are hidden, shown at
+								50%, or fill each cell.
 							</span>
 						</span>
 						<select
@@ -1478,7 +1496,8 @@
 							disabled={!focusMode}
 							onchange={(event) =>
 								setTemplateDisplayMode(
-									event.currentTarget.value as "off" | "half" | "full",
+									event.currentTarget.value as
+										"off" | "half" | "full",
 								)}
 						>
 							<option value="off">Off</option>
@@ -1487,7 +1506,6 @@
 						</select>
 					</label>
 				</div>
-
 			</div>
 		</section>
 
@@ -1532,7 +1550,8 @@
 							<span class="setting-label">
 								<strong>Notification sound</strong>
 								<span>
-									Play a sound alongside desktop notifications.
+									Play a sound alongside desktop
+									notifications.
 								</span>
 							</span>
 							<input
@@ -1540,21 +1559,27 @@
 								checked={soundEnabled}
 								disabled={!notificationsEnabled}
 								onchange={(event) =>
-									setSoundEnabled(event.currentTarget.checked)}
+									setSoundEnabled(
+										event.currentTarget.checked,
+									)}
 							/>
 						</label>
 
 						<div
 							class="sound-configured"
 							class:disabled={!soundEnabled}
-							aria-disabled={!soundEnabled || !notificationsEnabled}
+							aria-disabled={!soundEnabled ||
+								!notificationsEnabled}
 						>
 							{#if addingSoundUrl}
 								<form
 									class="source-form"
 									onsubmit={(event) => {
 										event.preventDefault();
-										if (notificationsEnabled && soundEnabled) {
+										if (
+											notificationsEnabled &&
+											soundEnabled
+										) {
 											void saveNotificationSoundUrl();
 										}
 									}}
@@ -1565,7 +1590,8 @@
 										placeholder="https://example.com/notification.mp3"
 										aria-label="Notification sound URL"
 										aria-invalid={!!soundError}
-										disabled={!notificationsEnabled || !soundEnabled}
+										disabled={!notificationsEnabled ||
+											!soundEnabled}
 										required
 									/>
 
@@ -1577,7 +1603,8 @@
 										<button
 											type="submit"
 											class="action"
-											disabled={!notificationsEnabled || !soundEnabled}
+											disabled={!notificationsEnabled ||
+												!soundEnabled}
 										>
 											Save sound
 										</button>
@@ -1585,7 +1612,8 @@
 											type="button"
 											class="small-button cancel-button"
 											onclick={cancelSoundUrlEdit}
-											disabled={!notificationsEnabled || !soundEnabled}
+											disabled={!notificationsEnabled ||
+												!soundEnabled}
 										>
 											Cancel
 										</button>
@@ -1598,16 +1626,22 @@
 									<button
 										type="button"
 										class="small-button"
-										onclick={() => void playNotificationSound()}
-										disabled={!notificationsEnabled || !soundEnabled || playingSound}
+										onclick={() =>
+											void playNotificationSound()}
+										disabled={!notificationsEnabled ||
+											!soundEnabled ||
+											playingSound}
 									>
-										{playingSound ? "Playing…" : "▶ Preview"}
+										{playingSound
+											? "Playing…"
+											: "▶ Preview"}
 									</button>
 									<button
 										type="button"
 										class="small-button"
 										onclick={beginSoundUrlEdit}
-										disabled={!notificationsEnabled || !soundEnabled}
+										disabled={!notificationsEnabled ||
+											!soundEnabled}
 									>
 										Change
 									</button>

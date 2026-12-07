@@ -16,45 +16,355 @@ interface RenderedTemplate {
     pixels: ImageData;
 }
 
-const imageCache = new Map<string, Promise<HTMLImageElement>>();
+const IMAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const PIXEL_CACHE_TTL_MS = 5 * 60 * 1000;
+const PIXEL_CACHE_MAX_ENTRIES = 256;
+const PIXEL_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const IMAGE_CACHE_MAX_ENTRIES = 128;
+
+interface ImageCacheEntry {
+    promise: Promise<HTMLImageElement>;
+    expiresAt: number;
+}
+
+interface PixelCacheEntry {
+    pixels: ImageData;
+    expiresAt: number;
+}
+
+// These caches live at module scope so they survive renderer recreation when
+// the site replaces its canvas element. They contain template source pixels;
+// the last valid board dimensions are retained separately by each renderer.
+const imageCache = new Map<string, ImageCacheEntry>();
+const pixelCache = new Map<string, PixelCacheEntry>();
+let pixelCacheBytes = 0;
 
 function loadImage(url: string): Promise<HTMLImageElement> {
+    const now = Date.now();
+
+    // Expired entries are removed opportunistically so unused URLs do not
+    // accumulate indefinitely.
+    for (const [key, entry] of imageCache) {
+        if (entry.expiresAt <= now) imageCache.delete(key);
+    }
+
     let cached = imageCache.get(url);
+    if (cached) {
+        imageCache.delete(url);
+        imageCache.set(url, cached);
+    }
 
     if (!cached) {
-        cached = (async () => {
-            const blobUrl = await fetchImageBlobUrl(url);
+        // Defer the async work by one microtask so `entry` is initialized
+        // before the promise callback can update its expiry timestamp.
+        const entry: ImageCacheEntry = {
+            expiresAt: Number.POSITIVE_INFINITY,
+            promise: Promise.resolve().then(async () => {
+                const blobUrl = await fetchImageBlobUrl(url);
 
-            try {
-                const image = new Image();
+                try {
+                    const image = new Image();
 
-                await new Promise<void>((resolve, reject) => {
-                    image.onload = () => resolve();
-                    image.onerror = () =>
-                        reject(
-                            new Error(`Failed to load template image: ${url}`),
-                        );
+                    await new Promise<void>((resolve, reject) => {
+                        image.onload = () => resolve();
+                        image.onerror = () =>
+                            reject(
+                                new Error(
+                                    `Failed to load template image: ${url}`,
+                                ),
+                            );
+                        image.src = blobUrl;
+                    });
 
-                    image.src = blobUrl;
-                });
+                    entry.expiresAt = Date.now() + IMAGE_CACHE_TTL_MS;
+                    return image;
+                } finally {
+                    URL.revokeObjectURL(blobUrl);
+                }
+            }),
+        };
 
-                return image;
-            } finally {
-                URL.revokeObjectURL(blobUrl);
-            }
-        })();
-
-        imageCache.set(url, cached);
+        cached = entry;
+        imageCache.set(url, entry);
+        while (imageCache.size > IMAGE_CACHE_MAX_ENTRIES) {
+            const oldestKey = imageCache.keys().next().value;
+            if (oldestKey === undefined) break;
+            imageCache.delete(oldestKey);
+        }
 
         // Allow failed requests to be retried.
-        cached.catch(() => {
-            if (imageCache.get(url) === cached) {
+        entry.promise.catch(() => {
+            if (imageCache.get(url) === entry) {
                 imageCache.delete(url);
             }
         });
     }
 
-    return cached;
+    return cached.promise;
+}
+
+interface PersistentPixelEntry {
+    key: string;
+    width: number;
+    height: number;
+    data: ArrayBuffer;
+    expiresAt: number;
+    byteLength: number;
+}
+
+const PIXEL_CACHE_DB_NAME = "ludwig-template-cache";
+const PIXEL_CACHE_DB_VERSION = 1;
+const PIXEL_CACHE_STORE = "pixels";
+
+let pixelCacheDbPromise: Promise<IDBDatabase | null> | undefined;
+
+function openPixelCacheDb(): Promise<IDBDatabase | null> {
+    if (pixelCacheDbPromise) return pixelCacheDbPromise;
+
+    pixelCacheDbPromise = new Promise((resolve) => {
+        if (!("indexedDB" in window)) {
+            resolve(null);
+            return;
+        }
+
+        const request = indexedDB.open(
+            PIXEL_CACHE_DB_NAME,
+            PIXEL_CACHE_DB_VERSION,
+        );
+
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains(PIXEL_CACHE_STORE)) {
+                db.createObjectStore(PIXEL_CACHE_STORE, { keyPath: "key" });
+            }
+        };
+
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+        request.onblocked = () => resolve(null);
+    });
+
+    return pixelCacheDbPromise;
+}
+
+function getMemoryPixels(key: string): ImageData | undefined {
+    const now = Date.now();
+
+    for (const [cacheKey, entry] of pixelCache) {
+        if (entry.expiresAt <= now) {
+            pixelCache.delete(cacheKey);
+            pixelCacheBytes -= entry.pixels.data.byteLength;
+        }
+    }
+
+    const cached = pixelCache.get(key);
+    if (!cached || cached.expiresAt <= now) return undefined;
+
+    pixelCache.delete(key);
+    pixelCache.set(key, cached);
+    return cached.pixels;
+}
+
+function rememberPixels(key: string, pixels: ImageData) {
+    const existing = pixelCache.get(key);
+    if (existing) {
+        pixelCacheBytes -= existing.pixels.data.byteLength;
+        pixelCache.delete(key);
+    }
+
+    pixelCache.set(key, {
+        pixels,
+        expiresAt: Date.now() + PIXEL_CACHE_TTL_MS,
+    });
+    pixelCacheBytes += pixels.data.byteLength;
+
+    while (
+        pixelCache.size > PIXEL_CACHE_MAX_ENTRIES ||
+        pixelCacheBytes > PIXEL_CACHE_MAX_BYTES
+    ) {
+        const oldestKey = pixelCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldest = pixelCache.get(oldestKey);
+        pixelCache.delete(oldestKey);
+        if (oldest) pixelCacheBytes -= oldest.pixels.data.byteLength;
+    }
+}
+
+async function readPersistentPixels(
+    key: string,
+): Promise<ImageData | undefined> {
+    const db = await openPixelCacheDb();
+    if (!db) return undefined;
+
+    return new Promise((resolve) => {
+        try {
+            const transaction = db.transaction(PIXEL_CACHE_STORE, "readonly");
+            const request = transaction.objectStore(PIXEL_CACHE_STORE).get(key);
+
+            request.onsuccess = () => {
+                const entry = request.result as
+                    PersistentPixelEntry | undefined;
+
+                if (!entry) {
+                    resolve(undefined);
+                    return;
+                }
+
+                if (
+                    entry.expiresAt <= Date.now() ||
+                    !(entry.data instanceof ArrayBuffer) ||
+                    !Number.isInteger(entry.width) ||
+                    !Number.isInteger(entry.height) ||
+                    entry.width <= 0 ||
+                    entry.height <= 0
+                ) {
+                    void deletePersistentPixels(key);
+                    resolve(undefined);
+                    return;
+                }
+
+                try {
+                    resolve(
+                        new ImageData(
+                            new Uint8ClampedArray(entry.data),
+                            entry.width,
+                            entry.height,
+                        ),
+                    );
+                } catch {
+                    void deletePersistentPixels(key);
+                    resolve(undefined);
+                }
+            };
+
+            request.onerror = () => resolve(undefined);
+        } catch {
+            resolve(undefined);
+        }
+    });
+}
+
+async function deletePersistentPixels(key: string) {
+    const db = await openPixelCacheDb();
+    if (!db) return;
+
+    try {
+        const transaction = db.transaction(PIXEL_CACHE_STORE, "readwrite");
+        transaction.objectStore(PIXEL_CACHE_STORE).delete(key);
+    } catch {
+        // Persistent caching is optional; rendering must still work without it.
+    }
+}
+
+async function writePersistentPixels(key: string, pixels: ImageData) {
+    if (pixels.data.byteLength > PIXEL_CACHE_MAX_BYTES) return;
+
+    const db = await openPixelCacheDb();
+    if (!db) return;
+
+    const entry: PersistentPixelEntry = {
+        key,
+        width: pixels.width,
+        height: pixels.height,
+        // Copy the bytes so IndexedDB receives an independent buffer.
+        data: pixels.data.slice().buffer as ArrayBuffer,
+        expiresAt: Date.now() + PIXEL_CACHE_TTL_MS,
+        byteLength: pixels.data.byteLength,
+    };
+
+    try {
+        const transaction = db.transaction(PIXEL_CACHE_STORE, "readwrite");
+        const store = transaction.objectStore(PIXEL_CACHE_STORE);
+        store.put(entry);
+
+        // Keep persistent storage bounded and discard expired entries.
+        const getAll = store.getAll();
+        getAll.onsuccess = () => {
+            const entries = (getAll.result as PersistentPixelEntry[]).filter(
+                (item) => item.key !== key,
+            );
+
+            let totalBytes = entry.byteLength;
+            for (const item of entries) {
+                if (item.expiresAt > Date.now()) {
+                    totalBytes += item.byteLength || item.data.byteLength;
+                }
+            }
+
+            entries.sort((a, b) => a.expiresAt - b.expiresAt);
+
+            let retainedEntries =
+                entries.filter((item) => item.expiresAt > Date.now()).length +
+                1;
+
+            for (const item of entries) {
+                if (
+                    item.expiresAt <= Date.now() ||
+                    totalBytes > PIXEL_CACHE_MAX_BYTES ||
+                    retainedEntries > PIXEL_CACHE_MAX_ENTRIES
+                ) {
+                    store.delete(item.key);
+                    if (item.expiresAt > Date.now()) {
+                        totalBytes -= item.byteLength || item.data.byteLength;
+                        retainedEntries--;
+                    }
+                }
+            }
+        };
+    } catch {
+        // Quota errors and unavailable IndexedDB must not block rendering.
+    }
+}
+
+async function getTemplatePixels(
+    url: string,
+    frameIndex: number,
+    frameWidth: number | undefined,
+): Promise<ImageData | null> {
+    // "auto" represents a non-sprite image whose frame width is its full width.
+    // Canvas/board dimensions are deliberately not part of this cache key.
+    const key = `${url}\u0000${frameIndex}\u0000${frameWidth ?? "auto"}`;
+
+    const memoryCached = getMemoryPixels(key);
+    if (memoryCached) return memoryCached;
+
+    const persistentCached = await readPersistentPixels(key);
+    if (persistentCached) {
+        rememberPixels(key, persistentCached);
+        return persistentCached;
+    }
+
+    const image = await loadImage(url);
+    const actualFrameWidth = frameWidth ?? image.naturalWidth;
+    const sourceX = frameIndex * actualFrameWidth;
+    const cropWidth = Math.min(actualFrameWidth, image.naturalWidth - sourceX);
+
+    if (cropWidth <= 0) return null;
+
+    const temp = document.createElement("canvas");
+    temp.width = cropWidth;
+    temp.height = image.naturalHeight;
+
+    const tempContext = temp.getContext("2d");
+    if (!tempContext) return null;
+
+    tempContext.drawImage(
+        image,
+        sourceX,
+        0,
+        cropWidth,
+        image.naturalHeight,
+        0,
+        0,
+        cropWidth,
+        image.naturalHeight,
+    );
+
+    const pixels = tempContext.getImageData(0, 0, temp.width, temp.height);
+    rememberPixels(key, pixels);
+    void writePersistentPixels(key, pixels);
+
+    return pixels;
 }
 
 function parseRgb(value: string): [number, number, number] | null {
@@ -103,8 +413,11 @@ export class TemplateRenderer {
     private overlay: HTMLCanvasElement;
     private context: CanvasRenderingContext2D;
 
-    private resizeObserver: ResizeObserver;
     private attributeObserver: MutationObserver;
+    private overlayParent: HTMLElement;
+    private previousOverlayParentPosition: string | undefined;
+    private refreshingImage?: HTMLImageElement;
+    private refreshDimensions?: { width: number; height: number };
 
     private templates: Template[] = [];
     private renderedTemplates: RenderedTemplate[] = [];
@@ -131,9 +444,24 @@ export class TemplateRenderer {
         private onTemplateSelected?: (template: Template | undefined) => void,
     ) {
         const parent = source.parentElement;
+        const overlayParent = parent?.parentElement;
 
-        if (!parent) {
-            throw new Error("Canvas has no parent element");
+        if (!parent || !overlayParent) {
+            throw new Error("Canvas or its grandparent element is missing");
+        }
+
+        this.overlayParent = overlayParent;
+
+        // The refreshed board image is inserted into the canvas grandparent.
+        // Put the overlay in that same stacking context so it can sit above the
+        // image while remaining part of the board's moving DOM hierarchy.
+        const parentStyle = getComputedStyle(overlayParent);
+        if (
+            parentStyle.position === "static" &&
+            parentStyle.transform === "none"
+        ) {
+            this.previousOverlayParentPosition = overlayParent.style.position;
+            overlayParent.style.position = "relative";
         }
 
         this.overlay = document.createElement("canvas");
@@ -144,9 +472,11 @@ export class TemplateRenderer {
             inset: "0",
             width: "100%",
             height: "100%",
+            objectFit: "contain",
+            objectPosition: "center",
             pointerEvents: "none",
             imageRendering: "pixelated",
-            zIndex: "9999",
+            zIndex: "2147483646",
         });
 
         const context = this.overlay.getContext("2d");
@@ -156,7 +486,8 @@ export class TemplateRenderer {
         }
 
         this.context = context;
-        parent.appendChild(this.overlay);
+        // Appending after the refreshed image places the overlay above it.
+        this.overlayParent.appendChild(this.overlay);
 
         this.highlight = document.createElement("div");
 
@@ -175,26 +506,71 @@ export class TemplateRenderer {
 
         document.body.appendChild(this.highlight);
 
-        this.resizeObserver = new ResizeObserver(() => {
-            if (this.syncDimensions()) {
-                void this.render();
+        this.attributeObserver = new MutationObserver((records) => {
+            let siblingChanged = false;
+
+            for (const record of records) {
+                if (record.type !== "childList") continue;
+
+                siblingChanged = true;
+
+                // Only an image newly inserted immediately before our overlay
+                // marks a refresh. An image already present at initialization
+                // does not prevent the initial template render.
+                for (const node of record.addedNodes) {
+                    if (
+                        node instanceof HTMLImageElement &&
+                        node.parentElement === this.overlayParent &&
+                        node.nextElementSibling === this.overlay
+                    ) {
+                        if (this.sourceWidth > 0 && this.sourceHeight > 0) {
+                            // Once real board dimensions are known, a newly
+                            // inserted image represents a refresh. Freeze the
+                            // last valid dimensions until it is removed.
+                            this.refreshDimensions = {
+                                width: this.sourceWidth,
+                                height: this.sourceHeight,
+                            };
+                            this.refreshingImage = node;
+                        } else {
+                            // If no board dimensions have been established
+                            // yet, this is the initial snapshot. Its intrinsic
+                            // dimensions are the fallback for the 16×9 canvas.
+                            this.watchInitialBoardImage(node);
+                        }
+                    }
+                }
+
+                for (const node of record.removedNodes) {
+                    if (node === this.refreshingImage) {
+                        this.refreshingImage = undefined;
+                        this.refreshDimensions = undefined;
+                    }
+                }
             }
 
-            this.syncHighlightPosition();
-        });
+            if (this.refreshingImage) return;
 
-        this.resizeObserver.observe(source);
+            const dimensionsChanged = this.syncDimensions();
 
-        this.attributeObserver = new MutationObserver(() => {
-            if (this.syncDimensions()) {
+            if (dimensionsChanged || siblingChanged) {
                 void this.render();
             }
         });
 
         this.attributeObserver.observe(source, {
             attributes: true,
-            attributeFilter: ["width", "height"],
+            attributeFilter: ["width", "height", "class", "style"],
         });
+
+        this.attributeObserver.observe(this.overlayParent, {
+            childList: true,
+        });
+
+        const initialBoardImage = this.overlay.previousElementSibling;
+        if (initialBoardImage instanceof HTMLImageElement) {
+            this.watchInitialBoardImage(initialBoardImage);
+        }
 
         this.source.addEventListener("click", this.handleCanvasClick);
 
@@ -203,40 +579,158 @@ export class TemplateRenderer {
         window.addEventListener("pointerup", this.handlePointerUp);
         window.addEventListener("pointercancel", this.handlePointerUp);
 
-        window.addEventListener("scroll", this.syncHighlightPosition, true);
-        window.addEventListener("resize", this.syncHighlightPosition);
+        window.addEventListener(
+            "scroll",
+            this.handleWindowGeometryChange,
+            true,
+        );
+        window.addEventListener("resize", this.handleWindowGeometryChange);
 
         this.syncDimensions();
     }
 
+    private handleBoardImageLoad = () => {
+        if (this.refreshingImage) return;
+
+        if (this.syncDimensions()) {
+            void this.render();
+        }
+    };
+
+    private watchInitialBoardImage(image: HTMLImageElement) {
+        image.addEventListener("load", this.handleBoardImageLoad, {
+            once: true,
+        });
+
+        // The image may have completed before the renderer attached its
+        // listener. In that case naturalWidth/naturalHeight are already ready.
+        if (
+            image.complete &&
+            image.naturalWidth > 0 &&
+            image.naturalHeight > 0
+        ) {
+            this.handleBoardImageLoad();
+        }
+    }
+
+    private handleWindowGeometryChange = () => {
+        this.syncHighlightPosition();
+    };
+
     private syncDimensions(): boolean {
-        // Keep the overlay bitmap in the source canvas's intrinsic pixel
-        // coordinate system. Using devicePixelRatio here introduces a second
-        // scaling step, which can make the dimming mask drift from the board's
-        // actual pixel grid when the canvas is displayed at a fractional scale.
-        const width = Math.max(1, this.source.width);
-        const height = Math.max(1, this.source.height);
+        // While the replacement board image is present, the source canvas may
+        // temporarily report placeholder or intermediate dimensions. Keep the
+        // overlay on the dimensions captured when the refresh began.
+        if (this.refreshingImage) {
+            const cached = this.refreshDimensions;
+
+            if (cached && cached.width > 0 && cached.height > 0) {
+                this.sourceWidth = cached.width;
+                this.sourceHeight = cached.height;
+
+                // Normally these already match. This guard makes the cached
+                // dimensions authoritative even if another code path changed
+                // the overlay bitmap during the refresh.
+                if (
+                    this.overlay.width !== cached.width * 9 ||
+                    this.overlay.height !== cached.height * 9
+                ) {
+                    const previous = document.createElement("canvas");
+                    previous.width = this.overlay.width;
+                    previous.height = this.overlay.height;
+                    const previousContext = previous.getContext("2d");
+
+                    if (
+                        previousContext &&
+                        previous.width > 0 &&
+                        previous.height > 0
+                    ) {
+                        previousContext.drawImage(this.overlay, 0, 0);
+                    }
+
+                    this.overlay.width = cached.width * 9;
+                    this.overlay.height = cached.height * 9;
+                    this.context.imageSmoothingEnabled = false;
+
+                    if (
+                        previousContext &&
+                        previous.width > 0 &&
+                        previous.height > 0
+                    ) {
+                        this.context.drawImage(
+                            previous,
+                            0,
+                            0,
+                            cached.width * 9,
+                            cached.height * 9,
+                        );
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        let width = this.source.width;
+        let height = this.source.height;
+
+        // The page initially creates a 16×9 placeholder canvas. During that
+        // phase, use the board snapshot's intrinsic dimensions instead.
+        if (width === 16 && height === 9) {
+            const image = this.overlay.previousElementSibling;
+
+            if (
+                image instanceof HTMLImageElement &&
+                image.naturalWidth > 0 &&
+                image.naturalHeight > 0
+            ) {
+                width = image.naturalWidth;
+                height = image.naturalHeight;
+            } else {
+                return false;
+            }
+        }
+
+        if (width <= 0 || height <= 0) return false;
 
         const sourceDimensionsChanged =
-            this.source.width !== this.sourceWidth ||
-            this.source.height !== this.sourceHeight;
+            width !== this.sourceWidth || height !== this.sourceHeight;
 
         const overlayDimensionsChanged =
-            this.overlay.width !== width || this.overlay.height !== height;
+            this.overlay.width !== width * 9 ||
+            this.overlay.height !== height * 9;
 
         if (!sourceDimensionsChanged && !overlayDimensionsChanged) {
             return false;
         }
 
-        this.sourceWidth = this.source.width;
-        this.sourceHeight = this.source.height;
+        this.sourceWidth = width;
+        this.sourceHeight = height;
 
         if (overlayDimensionsChanged) {
-            this.overlay.width = width;
-            this.overlay.height = height;
+            // Resizing a canvas clears it. Preserve the previous completed
+            // frame, scaled to the new bitmap size, until the fresh render is
+            // ready. This avoids a blank overlay during periodic board resizes.
+            const previous = document.createElement("canvas");
+            previous.width = this.overlay.width;
+            previous.height = this.overlay.height;
+            const previousContext = previous.getContext("2d");
 
-            // Resizing a canvas resets its context state.
+            if (
+                previousContext &&
+                this.overlay.width > 0 &&
+                this.overlay.height > 0
+            ) {
+                previousContext.drawImage(this.overlay, 0, 0);
+            }
+
+            this.overlay.width = width * 9;
+            this.overlay.height = height * 9;
             this.context.imageSmoothingEnabled = false;
+
+            if (previousContext && previous.width > 0 && previous.height > 0) {
+                this.context.drawImage(previous, 0, 0, width * 9, height * 9);
+            }
         }
 
         // A source-canvas pixel-size change requires a redraw even when its
@@ -274,7 +768,7 @@ export class TemplateRenderer {
         // Outside focus mode, templates always use their normal 50% rendering.
         // The stored visibility choice only takes effect while focus mode is on.
         const templateDisplayMode = focusMode
-            ? this.options.templateDisplayMode ?? "off"
+            ? (this.options.templateDisplayMode ?? "off")
             : "half";
         const focusDimMode = this.options.focusDimMode ?? "partial";
 
@@ -603,8 +1097,6 @@ export class TemplateRenderer {
         const imageJobs = this.templates.flatMap((template) =>
             template.sources.map(async (url) => {
                 try {
-                    const image = await loadImage(url);
-
                     const frameIndex = getTemplateFrameIndex(
                         template,
                         renderTimestamp,
@@ -616,14 +1108,14 @@ export class TemplateRenderer {
                         Number.isFinite(template.frameWidth) &&
                         template.frameWidth > 0
                             ? template.frameWidth
-                            : image.naturalWidth;
-                    const sourceX = frameIndex * frameWidth;
-                    const cropWidth = Math.min(
+                            : undefined;
+                    const pixels = await getTemplatePixels(
+                        url,
+                        frameIndex,
                         frameWidth,
-                        image.naturalWidth - sourceX,
                     );
 
-                    if (cropWidth <= 0) {
+                    if (!pixels) {
                         console.error(
                             "[Ludwig] Animation frame is outside the source image:",
                             template.name,
@@ -632,33 +1124,6 @@ export class TemplateRenderer {
                         );
                         return null;
                     }
-
-                    const temp = document.createElement("canvas");
-                    temp.width = cropWidth;
-                    temp.height = image.naturalHeight;
-
-                    const tempContext = temp.getContext("2d");
-
-                    if (!tempContext) return null;
-
-                    tempContext.drawImage(
-                        image,
-                        sourceX,
-                        0,
-                        cropWidth,
-                        image.naturalHeight,
-                        0,
-                        0,
-                        cropWidth,
-                        image.naturalHeight,
-                    );
-
-                    const pixels = tempContext.getImageData(
-                        0,
-                        0,
-                        temp.width,
-                        temp.height,
-                    );
 
                     return { template, sourceUrl: url, pixels };
                 } catch (error) {
@@ -678,7 +1143,16 @@ export class TemplateRenderer {
 
         if (version !== this.renderVersion) return;
 
+        // Do not let an in-flight render overwrite the retained overlay while
+        // a newly inserted board image marks an active refresh.
+        if (this.refreshingImage) return;
+
         this.syncDimensions();
+
+        // The site can briefly set the source canvas dimensions to zero while
+        // refreshing it. Keep the existing overlay untouched until valid
+        // dimensions are available again.
+        if (this.sourceWidth <= 0 || this.sourceHeight <= 0) return;
 
         this.renderedTemplates = loaded.filter(
             (item): item is RenderedTemplate => item !== null,
@@ -686,8 +1160,8 @@ export class TemplateRenderer {
 
         const ctx = this.context;
 
-        const scaleX = this.overlay.width / this.source.width;
-        const scaleY = this.overlay.height / this.source.height;
+        const scaleX = this.overlay.width / this.sourceWidth;
+        const scaleY = this.overlay.height / this.sourceHeight;
 
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
@@ -700,15 +1174,16 @@ export class TemplateRenderer {
         // template footprint is always revealed through the mask, even when
         // template artwork is set to Off.
         if (focusMode) {
-            ctx.fillStyle = focusDimMode === "full"
-                ? "rgba(0, 0, 0, 1)"
-                : "rgba(0, 0, 0, 0.55)";
+            ctx.fillStyle =
+                focusDimMode === "full"
+                    ? "rgba(0, 0, 0, 1)"
+                    : "rgba(0, 0, 0, 0.55)";
             ctx.fillRect(0, 0, this.overlay.width, this.overlay.height);
         }
 
         // Resolve pixel ownership first so overlapping templates have the
         // same priority for both the focus cutout and the rendered artwork.
-        const occupied = new Uint8Array(this.source.width * this.source.height);
+        const occupied = new Uint8Array(this.sourceWidth * this.sourceHeight);
         let coveredPixels = 0;
 
         for (const item of this.renderedTemplates) {
@@ -724,12 +1199,14 @@ export class TemplateRenderer {
                     const pixelY = template.y + y;
 
                     if (
-                        pixelX < 0 || pixelY < 0 ||
-                        pixelX >= this.source.width ||
-                        pixelY >= this.source.height
-                    ) continue;
+                        pixelX < 0 ||
+                        pixelY < 0 ||
+                        pixelX >= this.sourceWidth ||
+                        pixelY >= this.sourceHeight
+                    )
+                        continue;
 
-                    const occupiedIndex = pixelY * this.source.width + pixelX;
+                    const occupiedIndex = pixelY * this.sourceWidth + pixelX;
                     if (occupied[occupiedIndex]) continue;
                     occupied[occupiedIndex] = 1;
                     coveredPixels++;
@@ -741,22 +1218,27 @@ export class TemplateRenderer {
             new CustomEvent("ludwig-template-coverage", {
                 detail: {
                     coveredPixels,
-                    totalPixels: this.source.width * this.source.height,
+                    totalPixels: this.sourceWidth * this.sourceHeight,
                 },
             }),
         );
 
         // Cut the complete template footprint out of the dimming layer.
         if (focusMode) {
-            for (let pixelY = 0; pixelY < this.source.height; pixelY++) {
-                for (let pixelX = 0; pixelX < this.source.width; pixelX++) {
-                    if (!occupied[pixelY * this.source.width + pixelX]) continue;
+            for (let pixelY = 0; pixelY < this.sourceHeight; pixelY++) {
+                for (let pixelX = 0; pixelX < this.sourceWidth; pixelX++) {
+                    if (!occupied[pixelY * this.sourceWidth + pixelX]) continue;
 
                     const left = Math.round(pixelX * scaleX);
                     const top = Math.round(pixelY * scaleY);
                     const right = Math.round((pixelX + 1) * scaleX);
                     const bottom = Math.round((pixelY + 1) * scaleY);
-                    ctx.clearRect(left, top, Math.max(1, right - left), Math.max(1, bottom - top));
+                    ctx.clearRect(
+                        left,
+                        top,
+                        Math.max(1, right - left),
+                        Math.max(1, bottom - top),
+                    );
                 }
             }
         }
@@ -776,10 +1258,12 @@ export class TemplateRenderer {
                         const pixelX = template.x + x;
                         const pixelY = template.y + y;
                         if (
-                            pixelX < 0 || pixelY < 0 ||
-                            pixelX >= this.source.width ||
-                            pixelY >= this.source.height
-                        ) continue;
+                            pixelX < 0 ||
+                            pixelY < 0 ||
+                            pixelX >= this.sourceWidth ||
+                            pixelY >= this.sourceHeight
+                        )
+                            continue;
 
                         // Only the first template claiming a canvas pixel is drawn.
                         let claimedByEarlierTemplate = false;
@@ -788,10 +1272,15 @@ export class TemplateRenderer {
                             const localX = pixelX - earlier.template.x;
                             const localY = pixelY - earlier.template.y;
                             if (
-                                localX >= 0 && localY >= 0 &&
+                                localX >= 0 &&
+                                localY >= 0 &&
                                 localX < earlier.pixels.width &&
                                 localY < earlier.pixels.height &&
-                                earlier.pixels.data[(localY * earlier.pixels.width + localX) * 4 + 3] > 0
+                                earlier.pixels.data[
+                                    (localY * earlier.pixels.width + localX) *
+                                        4 +
+                                        3
+                                ] > 0
                             ) {
                                 claimedByEarlierTemplate = true;
                                 break;
@@ -809,10 +1298,26 @@ export class TemplateRenderer {
                         if (templateDisplayMode === "full") {
                             left = Math.round(pixelX * scaleX);
                             top = Math.round(pixelY * scaleY);
-                            width = Math.max(1, Math.round((pixelX + 1) * scaleX) - left);
-                            height = Math.max(1, Math.round((pixelY + 1) * scaleY) - top);
+                            width = Math.max(
+                                1,
+                                Math.round((pixelX + 1) * scaleX) - left,
+                            );
+                            height = Math.max(
+                                1,
+                                Math.round((pixelY + 1) * scaleY) - top,
+                            );
                         } else {
-                            const size = Math.max(1, Math.round(Math.min(scaleX, scaleY) * 0.5));
+                            // Each board cell spans an odd number of backing
+                            // pixels, giving it an exact center pixel. Keep the
+                            // marker square and odd-sized so its center lands
+                            // on that same point. At 9× backing resolution,
+                            // the nearest odd-sized marker is 5×5 pixels
+                            // (about 55.6% of the board-cell width and height).
+                            const targetSize = Math.min(scaleX, scaleY) * 0.5;
+                            const size = Math.max(
+                                1,
+                                Math.round((targetSize - 1) / 2) * 2 + 1,
+                            );
                             left = Math.round(centerX - size / 2);
                             top = Math.round(centerY - size / 2);
                             width = size;
@@ -833,7 +1338,6 @@ export class TemplateRenderer {
         this.renderVersion++;
         this.clearAnimationTimer();
 
-        this.resizeObserver.disconnect();
         this.attributeObserver.disconnect();
 
         this.source.removeEventListener("click", this.handleCanvasClick);
@@ -843,11 +1347,21 @@ export class TemplateRenderer {
         window.removeEventListener("pointerup", this.handlePointerUp);
         window.removeEventListener("pointercancel", this.handlePointerUp);
 
-        window.removeEventListener("scroll", this.syncHighlightPosition, true);
-        window.removeEventListener("resize", this.syncHighlightPosition);
+        window.removeEventListener(
+            "scroll",
+            this.handleWindowGeometryChange,
+            true,
+        );
+        window.removeEventListener("resize", this.handleWindowGeometryChange);
 
         this.highlight.remove();
         this.overlay.remove();
+
+        if (this.previousOverlayParentPosition !== undefined) {
+            this.overlayParent.style.position =
+                this.previousOverlayParentPosition;
+        }
+
         this.setSelectedTemplate(undefined);
 
         this.renderedTemplates = [];
