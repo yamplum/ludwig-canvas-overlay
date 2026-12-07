@@ -1256,6 +1256,18 @@
 						</div>
 					</div>
 
+					{#if source.pendingUpdate}
+						<div class="update-notice">
+							<span>Update available</span>
+							<button
+								class="small-button update-button"
+								onclick={() => void acceptUpdate(source)}
+							>
+								Update source
+							</button>
+						</div>
+					{/if}
+
 					{#if !isSourceCollapsed(source.id)}
 						<div class="source-content">
 							<p class="source-url">{source.url}</p>
@@ -1277,19 +1289,6 @@
 										).toLocaleString()}
 									{/if}
 								</p>
-
-								{#if source.pendingUpdate}
-									<div class="update-notice">
-										<span>Update available</span>
-										<button
-											class="small-button update-button"
-											onclick={() =>
-												void acceptUpdate(source)}
-										>
-											Update source
-										</button>
-									</div>
-								{/if}
 
 								<div class="template-list">
 									{#each source.templateSet.templates as template, templateIndex (`${source.id}:${templateIndex}`)}
