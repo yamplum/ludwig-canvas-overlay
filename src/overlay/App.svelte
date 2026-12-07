@@ -1519,24 +1519,6 @@
 						</select>
 					</label>
 				</div>
-
-				<label class="setting-toggle">
-					<span class="setting-label">
-						<strong>Keep canvas visible during refresh</strong>
-						<span>
-							Keep the live canvas visible while the replacement
-							snapshot image loads.
-						</span>
-					</span>
-					<input
-						type="checkbox"
-						checked={keepCanvasVisibleDuringRefresh}
-						onchange={(event) =>
-							setKeepCanvasVisibleDuringRefresh(
-								event.currentTarget.checked,
-							)}
-					/>
-				</label>
 			</div>
 		</section>
 
@@ -1685,6 +1667,34 @@
 				{#if soundError && !addingSoundUrl}
 					<p class="error">{soundError}</p>
 				{/if}
+			</div>
+		</section>
+
+		<section>
+			<h2>Experimental</h2>
+
+			<p class="muted">
+				May cause unexpected issues or behave unreliably.
+			</p>
+
+			<div class="setting-group">
+				<label class="setting-toggle">
+					<span class="setting-label">
+						<strong>Prevent canvas flashing</strong>
+						<span>
+							Keep the canvas from briefly disappearing when it
+							updates.
+						</span>
+					</span>
+					<input
+						type="checkbox"
+						checked={keepCanvasVisibleDuringRefresh}
+						onchange={(event) =>
+							setKeepCanvasVisibleDuringRefresh(
+								event.currentTarget.checked,
+							)}
+					/>
+				</label>
 			</div>
 		</section>
 	</main>
