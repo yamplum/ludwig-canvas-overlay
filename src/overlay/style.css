@@ -373,7 +373,7 @@ h2 {
     border-color: #ddd;
 }
 
-.source-actions > .small-button:not(.remove-confirm) {
+.source-actions>.small-button:not(.remove-confirm) {
     display: inline-flex;
     flex: 0 0 30px;
     align-items: center;
@@ -391,17 +391,17 @@ h2 {
         color 120ms ease;
 }
 
-.source-actions > .small-button:not(.remove-confirm):hover {
+.source-actions>.small-button:not(.remove-confirm):hover {
     border-color: #444;
     background: #303030;
     color: #eee;
 }
 
-.source-actions > .small-button.remove-button {
+.source-actions>.small-button.remove-button {
     color: #c77b7b;
 }
 
-.source-actions > .small-button.remove-button:hover {
+.source-actions>.small-button.remove-button:hover {
     border-color: #604040;
     background: #3a2929;
     color: #efaaaa;
@@ -444,6 +444,7 @@ h2 {
     width: 64px;
     height: 64px;
     object-fit: contain;
+    image-rendering: pixelated;
     background: var(--surface);
     border-radius: 5px;
 }
