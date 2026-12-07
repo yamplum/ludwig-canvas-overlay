@@ -6,6 +6,16 @@ Add this script to your userscript manager extension of choise (ViolentMonkey, T
 
 ![Example screenshot](assets/screenshot.png)
 
+## Features
+- Template list
+- Template visibility toggles
+- Multiple template sources
+- Highlight template pixel color in the palette
+- Support for templates in links (like `https://fast.ludwig.gg/place#charity=https://example.com/template.json`)
+- Frame countdown and notification for multiframe templates
+- Notification for free pixel refresh
+- and more...
+
 ## For devs
 
 Dev server with `pnpm run dev` (the local server functions as the script url; open and add, it will hot-reload afterwards).
