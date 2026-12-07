@@ -210,11 +210,12 @@ export class TemplateRenderer {
     }
 
     private syncDimensions(): boolean {
-        const rect = this.source.getBoundingClientRect();
-        const dpr = window.devicePixelRatio || 1;
-
-        const width = Math.max(1, Math.round(rect.width * dpr));
-        const height = Math.max(1, Math.round(rect.height * dpr));
+        // Keep the overlay bitmap in the source canvas's intrinsic pixel
+        // coordinate system. Using devicePixelRatio here introduces a second
+        // scaling step, which can make the dimming mask drift from the board's
+        // actual pixel grid when the canvas is displayed at a fractional scale.
+        const width = Math.max(1, this.source.width);
+        const height = Math.max(1, this.source.height);
 
         const sourceDimensionsChanged =
             this.source.width !== this.sourceWidth ||
