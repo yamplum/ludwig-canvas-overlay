@@ -14,7 +14,9 @@ Add this script to your userscript manager extension of choise (ViolentMonkey, T
 - Support for templates in links (like `https://fast.ludwig.gg/place#charity=https://example.com/template.json`)
 - Frame countdown and notification for multiframe templates
 - Notification for free pixel refresh
-- and more...
+- Focus mode (half/full canvas dim, half/full template pixel fill size)
+- Total area counter for enabled templates
+- and more...?
 
 ## For devs
 
