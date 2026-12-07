@@ -17,12 +17,6 @@ interface RenderedTemplate {
     pixels: ImageData;
 }
 
-const IMAGE_CACHE_TTL_MS = 5 * 60 * 1000;
-const PIXEL_CACHE_TTL_MS = 5 * 60 * 1000;
-const PIXEL_CACHE_MAX_ENTRIES = 256;
-const PIXEL_CACHE_MAX_BYTES = 64 * 1024 * 1024;
-const IMAGE_CACHE_MAX_ENTRIES = 128;
-
 interface ImageCacheEntry {
     promise: Promise<HTMLImageElement>;
     expiresAt: number;
@@ -31,70 +25,6 @@ interface ImageCacheEntry {
 interface PixelCacheEntry {
     pixels: ImageData;
     expiresAt: number;
-}
-
-const imageCache = new Map<string, ImageCacheEntry>();
-const pixelCache = new Map<string, PixelCacheEntry>();
-let pixelCacheBytes = 0;
-
-function loadImage(url: string): Promise<HTMLImageElement> {
-    const now = Date.now();
-
-    for (const [key, entry] of imageCache) {
-        if (entry.expiresAt <= now) imageCache.delete(key);
-    }
-
-    let cached = imageCache.get(url);
-    if (cached) {
-        imageCache.delete(url);
-        imageCache.set(url, cached);
-    }
-
-    if (!cached) {
-        const entry: ImageCacheEntry = {
-            expiresAt: Number.POSITIVE_INFINITY,
-            promise: Promise.resolve().then(async () => {
-                const blobUrl = await fetchImageBlobUrl(url);
-
-                try {
-                    const image = new Image();
-
-                    await new Promise<void>((resolve, reject) => {
-                        image.onload = () => resolve();
-                        image.onerror = () =>
-                            reject(
-                                new Error(
-                                    `Failed to load template image: ${url}`,
-                                ),
-                            );
-                        image.src = blobUrl;
-                    });
-
-                    entry.expiresAt = Date.now() + IMAGE_CACHE_TTL_MS;
-                    return image;
-                } finally {
-                    URL.revokeObjectURL(blobUrl);
-                }
-            }),
-        };
-
-        cached = entry;
-        imageCache.set(url, entry);
-
-        while (imageCache.size > IMAGE_CACHE_MAX_ENTRIES) {
-            const oldestKey = imageCache.keys().next().value;
-            if (oldestKey === undefined) break;
-            imageCache.delete(oldestKey);
-        }
-
-        entry.promise.catch(() => {
-            if (imageCache.get(url) === entry) {
-                imageCache.delete(url);
-            }
-        });
-    }
-
-    return cached.promise;
 }
 
 interface PersistentPixelEntry {
@@ -106,11 +36,95 @@ interface PersistentPixelEntry {
     byteLength: number;
 }
 
+interface CanvasDimensions {
+    width: number;
+    height: number;
+}
+
+const IMAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const PIXEL_CACHE_TTL_MS = 5 * 60 * 1000;
+const PIXEL_CACHE_MAX_ENTRIES = 256;
+const PIXEL_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const IMAGE_CACHE_MAX_ENTRIES = 128;
+
 const PIXEL_CACHE_DB_NAME = "ludwig-template-cache";
 const PIXEL_CACHE_DB_VERSION = 1;
 const PIXEL_CACHE_STORE = "pixels";
 
+const imageCache = new Map<string, ImageCacheEntry>();
+const pixelCache = new Map<string, PixelCacheEntry>();
+
+let pixelCacheBytes = 0;
 let pixelCacheDbPromise: Promise<IDBDatabase | null> | undefined;
+
+// -----------------------------------------------------------------------------
+// Image cache
+// -----------------------------------------------------------------------------
+
+function loadImage(url: string): Promise<HTMLImageElement> {
+    const now = Date.now();
+
+    for (const [key, entry] of imageCache) {
+        if (entry.expiresAt <= now) {
+            imageCache.delete(key);
+        }
+    }
+
+    let cached = imageCache.get(url);
+
+    if (cached) {
+        imageCache.delete(url);
+        imageCache.set(url, cached);
+        return cached.promise;
+    }
+
+    const entry: ImageCacheEntry = {
+        expiresAt: Number.POSITIVE_INFINITY,
+        promise: Promise.resolve().then(async () => {
+            const blobUrl = await fetchImageBlobUrl(url);
+
+            try {
+                const image = new Image();
+
+                await new Promise<void>((resolve, reject) => {
+                    image.onload = () => resolve();
+                    image.onerror = () =>
+                        reject(
+                            new Error(`Failed to load template image: ${url}`),
+                        );
+
+                    image.src = blobUrl;
+                });
+
+                entry.expiresAt = Date.now() + IMAGE_CACHE_TTL_MS;
+                return image;
+            } finally {
+                URL.revokeObjectURL(blobUrl);
+            }
+        }),
+    };
+
+    cached = entry;
+    imageCache.set(url, entry);
+
+    while (imageCache.size > IMAGE_CACHE_MAX_ENTRIES) {
+        const oldestKey = imageCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        imageCache.delete(oldestKey);
+    }
+
+    entry.promise.catch(() => {
+        if (imageCache.get(url) === entry) {
+            imageCache.delete(url);
+        }
+    });
+
+    return entry.promise;
+}
+
+// -----------------------------------------------------------------------------
+// Pixel cache
+// -----------------------------------------------------------------------------
 
 function openPixelCacheDb(): Promise<IDBDatabase | null> {
     if (pixelCacheDbPromise) return pixelCacheDbPromise;
@@ -128,6 +142,7 @@ function openPixelCacheDb(): Promise<IDBDatabase | null> {
 
         request.onupgradeneeded = () => {
             const db = request.result;
+
             if (!db.objectStoreNames.contains(PIXEL_CACHE_STORE)) {
                 db.createObjectStore(PIXEL_CACHE_STORE, { keyPath: "key" });
             }
@@ -152,15 +167,17 @@ function getMemoryPixels(key: string): ImageData | undefined {
     }
 
     const cached = pixelCache.get(key);
-    if (!cached || cached.expiresAt <= now) return undefined;
+    if (!cached) return undefined;
 
     pixelCache.delete(key);
     pixelCache.set(key, cached);
+
     return cached.pixels;
 }
 
-function rememberPixels(key: string, pixels: ImageData) {
+function rememberPixels(key: string, pixels: ImageData): void {
     const existing = pixelCache.get(key);
+
     if (existing) {
         pixelCacheBytes -= existing.pixels.data.byteLength;
         pixelCache.delete(key);
@@ -170,6 +187,7 @@ function rememberPixels(key: string, pixels: ImageData) {
         pixels,
         expiresAt: Date.now() + PIXEL_CACHE_TTL_MS,
     });
+
     pixelCacheBytes += pixels.data.byteLength;
 
     while (
@@ -178,9 +196,13 @@ function rememberPixels(key: string, pixels: ImageData) {
     ) {
         const oldestKey = pixelCache.keys().next().value;
         if (oldestKey === undefined) break;
+
         const oldest = pixelCache.get(oldestKey);
         pixelCache.delete(oldestKey);
-        if (oldest) pixelCacheBytes -= oldest.pixels.data.byteLength;
+
+        if (oldest) {
+            pixelCacheBytes -= oldest.pixels.data.byteLength;
+        }
     }
 }
 
@@ -238,7 +260,7 @@ async function readPersistentPixels(
     });
 }
 
-async function deletePersistentPixels(key: string) {
+async function deletePersistentPixels(key: string): Promise<void> {
     const db = await openPixelCacheDb();
     if (!db) return;
 
@@ -246,11 +268,14 @@ async function deletePersistentPixels(key: string) {
         const transaction = db.transaction(PIXEL_CACHE_STORE, "readwrite");
         transaction.objectStore(PIXEL_CACHE_STORE).delete(key);
     } catch {
-        // Persistent caching is optional; rendering must still work without it.
+        // Persistent caching is optional.
     }
 }
 
-async function writePersistentPixels(key: string, pixels: ImageData) {
+async function writePersistentPixels(
+    key: string,
+    pixels: ImageData,
+): Promise<void> {
     if (pixels.data.byteLength > PIXEL_CACHE_MAX_BYTES) return;
 
     const db = await openPixelCacheDb();
@@ -268,17 +293,21 @@ async function writePersistentPixels(key: string, pixels: ImageData) {
     try {
         const transaction = db.transaction(PIXEL_CACHE_STORE, "readwrite");
         const store = transaction.objectStore(PIXEL_CACHE_STORE);
+
         store.put(entry);
 
         const getAll = store.getAll();
+
         getAll.onsuccess = () => {
             const entries = (getAll.result as PersistentPixelEntry[]).filter(
                 (item) => item.key !== key,
             );
 
+            const now = Date.now();
             let totalBytes = entry.byteLength;
+
             for (const item of entries) {
-                if (item.expiresAt > Date.now()) {
+                if (item.expiresAt > now) {
                     totalBytes += item.byteLength || item.data.byteLength;
                 }
             }
@@ -286,17 +315,17 @@ async function writePersistentPixels(key: string, pixels: ImageData) {
             entries.sort((a, b) => a.expiresAt - b.expiresAt);
 
             let retainedEntries =
-                entries.filter((item) => item.expiresAt > Date.now()).length +
-                1;
+                entries.filter((item) => item.expiresAt > now).length + 1;
 
             for (const item of entries) {
                 if (
-                    item.expiresAt <= Date.now() ||
+                    item.expiresAt <= now ||
                     totalBytes > PIXEL_CACHE_MAX_BYTES ||
                     retainedEntries > PIXEL_CACHE_MAX_ENTRIES
                 ) {
                     store.delete(item.key);
-                    if (item.expiresAt > Date.now()) {
+
+                    if (item.expiresAt > now) {
                         totalBytes -= item.byteLength || item.data.byteLength;
                         retainedEntries--;
                     }
@@ -319,6 +348,7 @@ async function getTemplatePixels(
     if (memoryCached) return memoryCached;
 
     const persistentCached = await readPersistentPixels(key);
+
     if (persistentCached) {
         rememberPixels(key, persistentCached);
         return persistentCached;
@@ -331,14 +361,14 @@ async function getTemplatePixels(
 
     if (cropWidth <= 0) return null;
 
-    const temp = document.createElement("canvas");
-    temp.width = cropWidth;
-    temp.height = image.naturalHeight;
+    const canvas = document.createElement("canvas");
+    canvas.width = cropWidth;
+    canvas.height = image.naturalHeight;
 
-    const tempContext = temp.getContext("2d");
-    if (!tempContext) return null;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
 
-    tempContext.drawImage(
+    context.drawImage(
         image,
         sourceX,
         0,
@@ -350,12 +380,17 @@ async function getTemplatePixels(
         image.naturalHeight,
     );
 
-    const pixels = tempContext.getImageData(0, 0, temp.width, temp.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+
     rememberPixels(key, pixels);
     void writePersistentPixels(key, pixels);
 
     return pixels;
 }
+
+// -----------------------------------------------------------------------------
+// Rendering utilities
+// -----------------------------------------------------------------------------
 
 function parseRgb(value: string): [number, number, number] | null {
     const match = value.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
@@ -370,10 +405,8 @@ function rgbKey(r: number, g: number, b: number): string {
 }
 
 function getTemplateFrameIndex(template: Template, now: number): number {
-    const frameCount = template.frameCount;
-    const frameWidth = template.frameWidth;
-    const secondsPerFrame = template.secondsPerFrame;
-    const startTimestamp = template.startTimestamp;
+    const { frameCount, frameWidth, secondsPerFrame, startTimestamp } =
+        template;
 
     if (
         !Number.isInteger(frameCount) ||
@@ -398,17 +431,39 @@ function getTemplateFrameIndex(template: Template, now: number): number {
     return Math.min(frameCount - 1, Math.max(0, elapsedFrames));
 }
 
+function getTemplateFrameWidth(template: Template): number | undefined {
+    if (
+        template.frameCount !== undefined &&
+        template.frameCount > 1 &&
+        typeof template.frameWidth === "number" &&
+        Number.isFinite(template.frameWidth) &&
+        template.frameWidth > 0
+    ) {
+        return template.frameWidth;
+    }
+
+    return undefined;
+}
+
+function isValidBoardImage(image: HTMLImageElement): boolean {
+    return image.naturalWidth > 0 && image.naturalHeight > 0;
+}
+
+// -----------------------------------------------------------------------------
+// Template renderer
+// -----------------------------------------------------------------------------
+
 export class TemplateRenderer {
     private overlay: HTMLCanvasElement;
     private context: CanvasRenderingContext2D;
-
     private refreshSnapshot: HTMLCanvasElement;
 
     private attributeObserver: MutationObserver;
     private overlayParent: HTMLElement;
     private previousOverlayParentPosition: string | undefined;
+
     private refreshingImage?: HTMLImageElement;
-    private refreshDimensions?: { width: number; height: number };
+    private refreshDimensions?: CanvasDimensions;
 
     private lastWrapperInvisible: boolean;
     private hasCompletedInitialLoad: boolean;
@@ -432,7 +487,371 @@ export class TemplateRenderer {
 
     private options: Partial<RenderOptions> = {};
 
-    private captureRefreshSnapshot() {
+    constructor(
+        private source: HTMLCanvasElement,
+        private onTemplateSelected?: (template: Template | undefined) => void,
+    ) {
+        const parent = source.parentElement;
+        const overlayParent = parent?.parentElement;
+
+        if (!parent || !overlayParent) {
+            throw new Error("Canvas or its grandparent element is missing");
+        }
+
+        this.overlayParent = overlayParent;
+        this.lastWrapperInvisible = parent.classList.contains("invisible");
+
+        this.hasCompletedInitialLoad =
+            source.width > 0 &&
+            source.height > 0 &&
+            !(source.width === 16 && source.height === 9);
+
+        this.prepareOverlayParent();
+        this.refreshSnapshot = this.createRefreshSnapshot();
+        this.overlay = this.createOverlay();
+
+        const context = this.overlay.getContext("2d");
+
+        if (!context) {
+            this.refreshSnapshot.remove();
+            throw new Error("Could not create overlay canvas context");
+        }
+
+        this.context = context;
+        this.overlayParent.appendChild(this.overlay);
+
+        this.highlight = this.createHighlight();
+        document.body.appendChild(this.highlight);
+
+        this.attributeObserver = new MutationObserver(this.handleMutations);
+
+        this.observeElements();
+
+        const initialBoardImage = this.getBoardImage();
+
+        if (initialBoardImage) {
+            this.watchInitialBoardImage(initialBoardImage);
+        }
+
+        this.attachEventListeners();
+
+        this.syncDimensions();
+        this.syncRefreshSnapshot();
+    }
+
+    // -------------------------------------------------------------------------
+    // Construction and observation
+    // -------------------------------------------------------------------------
+
+    private prepareOverlayParent(): void {
+        const style = getComputedStyle(this.overlayParent);
+
+        if (style.position === "static" && style.transform === "none") {
+            this.previousOverlayParentPosition =
+                this.overlayParent.style.position;
+
+            this.overlayParent.style.position = "relative";
+        }
+    }
+
+    private createRefreshSnapshot(): HTMLCanvasElement {
+        const canvas = document.createElement("canvas");
+        canvas.className = "ludwig-refresh-snapshot";
+
+        Object.assign(canvas.style, {
+            position: "absolute",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            objectPosition: "center",
+            pointerEvents: "none",
+            imageRendering: "pixelated",
+            zIndex: "2147483645",
+            display: "none",
+        });
+
+        this.overlayParent.appendChild(canvas);
+
+        return canvas;
+    }
+
+    private createOverlay(): HTMLCanvasElement {
+        const canvas = document.createElement("canvas");
+        canvas.className = "ludwig-template-overlay";
+
+        Object.assign(canvas.style, {
+            position: "absolute",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            objectPosition: "center",
+            pointerEvents: "none",
+            imageRendering: "pixelated",
+            zIndex: "2147483646",
+        });
+
+        return canvas;
+    }
+
+    private createHighlight(): HTMLDivElement {
+        const highlight = document.createElement("div");
+
+        Object.assign(highlight.style, {
+            position: "fixed",
+            display: "none",
+            pointerEvents: "none",
+            boxSizing: "border-box",
+            border: "2px solid white",
+            borderRadius: "50%",
+            background:
+                "radial-gradient(circle, white 0 2px, transparent 2.5px)",
+            boxShadow: "0 0 0 1px black",
+            zIndex: "2147483647",
+        });
+
+        return highlight;
+    }
+
+    private observeElements(): void {
+        this.attributeObserver.observe(this.source, {
+            attributes: true,
+            attributeFilter: ["width", "height", "class", "style"],
+        });
+
+        this.attributeObserver.observe(this.source.parentElement!, {
+            attributes: true,
+            attributeFilter: ["class"],
+        });
+
+        this.attributeObserver.observe(this.overlayParent, {
+            childList: true,
+        });
+    }
+
+    private attachEventListeners(): void {
+        this.source.addEventListener("click", this.handleCanvasClick);
+        this.source.addEventListener("pointerdown", this.handlePointerDown);
+
+        window.addEventListener("pointermove", this.handlePointerMove);
+        window.addEventListener("pointerup", this.handlePointerUp);
+        window.addEventListener("pointercancel", this.handlePointerUp);
+
+        window.addEventListener(
+            "scroll",
+            this.handleWindowGeometryChange,
+            true,
+        );
+
+        window.addEventListener("resize", this.handleWindowGeometryChange);
+    }
+
+    private handleMutations = (records: MutationRecord[]): void => {
+        let siblingChanged = false;
+
+        for (const record of records) {
+            if (
+                record.type === "attributes" &&
+                record.target === this.source.parentElement &&
+                record.attributeName === "class"
+            ) {
+                this.handleWrapperClassChange();
+            }
+
+            if (
+                record.type === "attributes" &&
+                record.target === this.source &&
+                (record.attributeName === "width" ||
+                    record.attributeName === "height")
+            ) {
+                this.checkInitialLoadComplete();
+            }
+
+            if (record.type !== "childList") continue;
+
+            siblingChanged = true;
+
+            for (const node of record.addedNodes) {
+                if (
+                    node instanceof HTMLImageElement &&
+                    node.parentElement === this.overlayParent
+                ) {
+                    this.handleBoardImageAdded(node);
+                }
+            }
+
+            for (const node of record.removedNodes) {
+                if (node === this.refreshingImage) {
+                    this.refreshingImage = undefined;
+                    this.refreshDimensions = undefined;
+                }
+            }
+        }
+
+        if (this.refreshingImage) return;
+
+        const dimensionsChanged = this.syncDimensions();
+
+        if (dimensionsChanged || siblingChanged) {
+            void this.render();
+        }
+    };
+
+    private handleWrapperClassChange(): void {
+        const wrapper = this.source.parentElement;
+        const isInvisible = wrapper?.classList.contains("invisible") === true;
+
+        if (
+            isInvisible &&
+            !this.lastWrapperInvisible &&
+            this.hasCompletedInitialLoad
+        ) {
+            this.hasStartedRefresh = true;
+        }
+
+        this.lastWrapperInvisible = isInvisible;
+        this.syncRefreshSnapshot();
+    }
+
+    private checkInitialLoadComplete(): void {
+        if (
+            this.source.width > 0 &&
+            this.source.height > 0 &&
+            !(this.source.width === 16 && this.source.height === 9)
+        ) {
+            this.hasCompletedInitialLoad = true;
+        }
+    }
+
+    private handleBoardImageAdded(image: HTMLImageElement): void {
+        if (this.sourceWidth > 0 && this.sourceHeight > 0) {
+            this.refreshDimensions = {
+                width: this.sourceWidth,
+                height: this.sourceHeight,
+            };
+
+            this.refreshingImage = image;
+        } else {
+            this.watchInitialBoardImage(image);
+        }
+    }
+
+    private getBoardImage(): HTMLImageElement | undefined {
+        for (const child of this.overlayParent.children) {
+            if (child instanceof HTMLImageElement) {
+                return child;
+            }
+        }
+
+        return undefined;
+    }
+
+    private handleBoardImageLoad = (): void => {
+        if (this.refreshingImage) return;
+
+        if (this.syncDimensions()) {
+            void this.render();
+        }
+    };
+
+    private watchInitialBoardImage(image: HTMLImageElement): void {
+        image.addEventListener("load", this.handleBoardImageLoad, {
+            once: true,
+        });
+
+        if (image.complete && isValidBoardImage(image)) {
+            this.handleBoardImageLoad();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Canvas dimensions and refresh snapshot
+    // -------------------------------------------------------------------------
+
+    private resizeOverlay(width: number, height: number): void {
+        if (
+            this.overlay.width === width * 9 &&
+            this.overlay.height === height * 9
+        ) {
+            return;
+        }
+
+        const previous = document.createElement("canvas");
+        previous.width = this.overlay.width;
+        previous.height = this.overlay.height;
+
+        const previousContext = previous.getContext("2d");
+
+        if (previousContext && previous.width > 0 && previous.height > 0) {
+            previousContext.drawImage(this.overlay, 0, 0);
+        }
+
+        this.overlay.width = width * 9;
+        this.overlay.height = height * 9;
+
+        this.context.imageSmoothingEnabled = false;
+
+        if (previousContext && previous.width > 0 && previous.height > 0) {
+            this.context.drawImage(previous, 0, 0, width * 9, height * 9);
+        }
+    }
+
+    private syncDimensions(): boolean {
+        if (this.refreshingImage) {
+            const cached = this.refreshDimensions;
+
+            if (cached && cached.width > 0 && cached.height > 0) {
+                this.sourceWidth = cached.width;
+                this.sourceHeight = cached.height;
+                this.resizeOverlay(cached.width, cached.height);
+            }
+
+            return false;
+        }
+
+        let width = this.source.width;
+        let height = this.source.height;
+
+        if (width === 16 && height === 9) {
+            const image = this.getBoardImage();
+
+            if (!image || !isValidBoardImage(image)) {
+                return false;
+            }
+
+            width = image.naturalWidth;
+            height = image.naturalHeight;
+
+            if (this.source.width !== width || this.source.height !== height) {
+                this.source.width = width;
+                this.source.height = height;
+            }
+
+            this.hasCompletedInitialLoad = true;
+        }
+
+        if (width <= 0 || height <= 0) return false;
+
+        const dimensionsChanged =
+            width !== this.sourceWidth || height !== this.sourceHeight;
+
+        const overlayDimensionsChanged =
+            this.overlay.width !== width * 9 ||
+            this.overlay.height !== height * 9;
+
+        if (!dimensionsChanged && !overlayDimensionsChanged) {
+            return false;
+        }
+
+        this.sourceWidth = width;
+        this.sourceHeight = height;
+        this.resizeOverlay(width, height);
+
+        return true;
+    }
+
+    private captureRefreshSnapshot(): void {
         if (this.options.keepCanvasVisibleDuringRefresh !== true) return;
 
         const width = this.source.width;
@@ -457,7 +876,7 @@ export class TemplateRenderer {
         }
     }
 
-    private syncRefreshSnapshot() {
+    private syncRefreshSnapshot(): void {
         const wrapper = this.source.parentElement;
         const isRefreshing =
             this.hasStartedRefresh &&
@@ -477,362 +896,11 @@ export class TemplateRenderer {
         }
     }
 
-    constructor(
-        private source: HTMLCanvasElement,
-        private onTemplateSelected?: (template: Template | undefined) => void,
-    ) {
-        const parent = source.parentElement;
-        const overlayParent = parent?.parentElement;
-
-        if (!parent || !overlayParent) {
-            throw new Error("Canvas or its grandparent element is missing");
-        }
-
-        this.overlayParent = overlayParent;
-        this.lastWrapperInvisible = parent.classList.contains("invisible");
-
-        this.hasCompletedInitialLoad =
-            source.width > 0 &&
-            source.height > 0 &&
-            !(source.width === 16 && source.height === 9);
-
-        const parentStyle = getComputedStyle(overlayParent);
-        if (
-            parentStyle.position === "static" &&
-            parentStyle.transform === "none"
-        ) {
-            this.previousOverlayParentPosition = overlayParent.style.position;
-            overlayParent.style.position = "relative";
-        }
-
-        this.refreshSnapshot = document.createElement("canvas");
-        this.refreshSnapshot.className = "ludwig-refresh-snapshot";
-
-        Object.assign(this.refreshSnapshot.style, {
-            position: "absolute",
-            inset: "0",
-            width: "100%",
-            height: "100%",
-            objectFit: "contain",
-            objectPosition: "center",
-            pointerEvents: "none",
-            imageRendering: "pixelated",
-            zIndex: "2147483645",
-            display: "none",
-        });
-
-        this.overlayParent.appendChild(this.refreshSnapshot);
-
-        this.overlay = document.createElement("canvas");
-        this.overlay.className = "ludwig-template-overlay";
-
-        Object.assign(this.overlay.style, {
-            position: "absolute",
-            inset: "0",
-            width: "100%",
-            height: "100%",
-            objectFit: "contain",
-            objectPosition: "center",
-            pointerEvents: "none",
-            imageRendering: "pixelated",
-            zIndex: "2147483646",
-        });
-
-        const context = this.overlay.getContext("2d");
-
-        if (!context) {
-            this.refreshSnapshot.remove();
-            throw new Error("Could not create overlay canvas context");
-        }
-
-        this.context = context;
-        this.overlayParent.appendChild(this.overlay);
-
-        this.highlight = document.createElement("div");
-
-        Object.assign(this.highlight.style, {
-            position: "fixed",
-            display: "none",
-            pointerEvents: "none",
-            boxSizing: "border-box",
-            border: "2px solid white",
-            borderRadius: "50%",
-            background:
-                "radial-gradient(circle, white 0 2px, transparent 2.5px)",
-            boxShadow: "0 0 0 1px black",
-            zIndex: "2147483647",
-        });
-
-        document.body.appendChild(this.highlight);
-
-        this.attributeObserver = new MutationObserver((records) => {
-            let siblingChanged = false;
-
-            for (const record of records) {
-                if (
-                    record.type === "attributes" &&
-                    record.target === this.source.parentElement &&
-                    record.attributeName === "class"
-                ) {
-                    const wrapper = this.source.parentElement;
-                    const isInvisible =
-                        wrapper?.classList.contains("invisible") === true;
-
-                    if (
-                        isInvisible &&
-                        !this.lastWrapperInvisible &&
-                        this.hasCompletedInitialLoad
-                    ) {
-                        this.hasStartedRefresh = true;
-                    }
-
-                    this.lastWrapperInvisible = isInvisible;
-                    this.syncRefreshSnapshot();
-                }
-
-                if (
-                    record.type === "attributes" &&
-                    record.target === this.source &&
-                    (record.attributeName === "width" ||
-                        record.attributeName === "height")
-                ) {
-                    if (
-                        this.source.width > 0 &&
-                        this.source.height > 0 &&
-                        !(this.source.width === 16 && this.source.height === 9)
-                    ) {
-                        this.hasCompletedInitialLoad = true;
-                    }
-                }
-
-                if (record.type !== "childList") continue;
-
-                siblingChanged = true;
-
-                for (const node of record.addedNodes) {
-                    if (
-                        node instanceof HTMLImageElement &&
-                        node.parentElement === this.overlayParent
-                    ) {
-                        if (this.sourceWidth > 0 && this.sourceHeight > 0) {
-                            this.refreshDimensions = {
-                                width: this.sourceWidth,
-                                height: this.sourceHeight,
-                            };
-                            this.refreshingImage = node;
-                        } else {
-                            this.watchInitialBoardImage(node);
-                        }
-                    }
-                }
-
-                for (const node of record.removedNodes) {
-                    if (node === this.refreshingImage) {
-                        this.refreshingImage = undefined;
-                        this.refreshDimensions = undefined;
-                    }
-                }
-            }
-
-            if (this.refreshingImage) return;
-
-            const dimensionsChanged = this.syncDimensions();
-
-            if (dimensionsChanged || siblingChanged) {
-                void this.render();
-            }
-        });
-
-        this.attributeObserver.observe(source, {
-            attributes: true,
-            attributeFilter: ["width", "height", "class", "style"],
-        });
-
-        this.attributeObserver.observe(source.parentElement, {
-            attributes: true,
-            attributeFilter: ["class"],
-        });
-
-        this.attributeObserver.observe(this.overlayParent, {
-            childList: true,
-        });
-
-        const initialBoardImage = this.getBoardImage();
-        if (initialBoardImage) {
-            this.watchInitialBoardImage(initialBoardImage);
-        }
-
-        this.source.addEventListener("click", this.handleCanvasClick);
-
-        this.source.addEventListener("pointerdown", this.handlePointerDown);
-        window.addEventListener("pointermove", this.handlePointerMove);
-        window.addEventListener("pointerup", this.handlePointerUp);
-        window.addEventListener("pointercancel", this.handlePointerUp);
-
-        window.addEventListener(
-            "scroll",
-            this.handleWindowGeometryChange,
-            true,
-        );
-        window.addEventListener("resize", this.handleWindowGeometryChange);
-
-        this.syncDimensions();
-        this.syncRefreshSnapshot();
-    }
-
-    private getBoardImage(): HTMLImageElement | undefined {
-        for (const child of this.overlayParent.children) {
-            if (child instanceof HTMLImageElement) {
-                return child;
-            }
-        }
-
-        return undefined;
-    }
-
-    private handleBoardImageLoad = () => {
-        if (this.refreshingImage) return;
-
-        if (this.syncDimensions()) {
-            void this.render();
-        }
-    };
-
-    private watchInitialBoardImage(image: HTMLImageElement) {
-        image.addEventListener("load", this.handleBoardImageLoad, {
-            once: true,
-        });
-
-        if (
-            image.complete &&
-            image.naturalWidth > 0 &&
-            image.naturalHeight > 0
-        ) {
-            this.handleBoardImageLoad();
-        }
-    }
-
-    private handleWindowGeometryChange = () => {
-        this.syncHighlightPosition();
-    };
-
-    private syncDimensions(): boolean {
-        if (this.refreshingImage) {
-            const cached = this.refreshDimensions;
-
-            if (cached && cached.width > 0 && cached.height > 0) {
-                this.sourceWidth = cached.width;
-                this.sourceHeight = cached.height;
-
-                if (
-                    this.overlay.width !== cached.width * 9 ||
-                    this.overlay.height !== cached.height * 9
-                ) {
-                    const previous = document.createElement("canvas");
-                    previous.width = this.overlay.width;
-                    previous.height = this.overlay.height;
-                    const previousContext = previous.getContext("2d");
-
-                    if (
-                        previousContext &&
-                        previous.width > 0 &&
-                        previous.height > 0
-                    ) {
-                        previousContext.drawImage(this.overlay, 0, 0);
-                    }
-
-                    this.overlay.width = cached.width * 9;
-                    this.overlay.height = cached.height * 9;
-                    this.context.imageSmoothingEnabled = false;
-
-                    if (
-                        previousContext &&
-                        previous.width > 0 &&
-                        previous.height > 0
-                    ) {
-                        this.context.drawImage(
-                            previous,
-                            0,
-                            0,
-                            cached.width * 9,
-                            cached.height * 9,
-                        );
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        let width = this.source.width;
-        let height = this.source.height;
-
-        if (width === 16 && height === 9) {
-            const image = this.getBoardImage();
-
-            if (image && image.naturalWidth > 0 && image.naturalHeight > 0) {
-                width = image.naturalWidth;
-                height = image.naturalHeight;
-
-                // Update the real source canvas dimensions, not just
-                // the overlay's internal drawing dimensions.
-                if (
-                    this.source.width !== width ||
-                    this.source.height !== height
-                ) {
-                    this.source.width = width;
-                    this.source.height = height;
-                }
-
-                this.hasCompletedInitialLoad = true;
-            } else {
-                return false;
-            }
-        }
-
-        if (width <= 0 || height <= 0) return false;
-
-        const sourceDimensionsChanged =
-            width !== this.sourceWidth || height !== this.sourceHeight;
-
-        const overlayDimensionsChanged =
-            this.overlay.width !== width * 9 ||
-            this.overlay.height !== height * 9;
-
-        if (!sourceDimensionsChanged && !overlayDimensionsChanged) {
-            return false;
-        }
-
-        this.sourceWidth = width;
-        this.sourceHeight = height;
-
-        if (overlayDimensionsChanged) {
-            const previous = document.createElement("canvas");
-            previous.width = this.overlay.width;
-            previous.height = this.overlay.height;
-            const previousContext = previous.getContext("2d");
-
-            if (
-                previousContext &&
-                this.overlay.width > 0 &&
-                this.overlay.height > 0
-            ) {
-                previousContext.drawImage(this.overlay, 0, 0);
-            }
-
-            this.overlay.width = width * 9;
-            this.overlay.height = height * 9;
-            this.context.imageSmoothingEnabled = false;
-
-            if (previousContext && previous.width > 0 && previous.height > 0) {
-                this.context.drawImage(previous, 0, 0, width * 9, height * 9);
-            }
-        }
-
-        return true;
-    }
-
-    setTemplates(templates: Template[]) {
+    // -------------------------------------------------------------------------
+    // Public configuration
+    // -------------------------------------------------------------------------
+
+    setTemplates(templates: Template[]): void {
         console.log("[Ludwig] Renderer received templates:", templates.length);
 
         this.templates = templates;
@@ -847,7 +915,7 @@ export class TemplateRenderer {
         void this.render();
     }
 
-    setOptions(options: Partial<RenderOptions>) {
+    setOptions(options: Partial<RenderOptions>): void {
         const previousFocusMode = this.options.focusMode === true;
         const previousTemplateDisplayMode =
             this.options.templateDisplayMode ?? "half";
@@ -879,7 +947,6 @@ export class TemplateRenderer {
         template: Template,
     ): Promise<{ x: number; y: number } | undefined> {
         const sourceUrl = template.sources[0];
-
         if (!sourceUrl) return undefined;
 
         let rendered = this.renderedTemplates.find(
@@ -916,6 +983,10 @@ export class TemplateRenderer {
         return undefined;
     }
 
+    // -------------------------------------------------------------------------
+    // Canvas interaction and palette highlighting
+    // -------------------------------------------------------------------------
+
     private getPaletteInput(
         r: number,
         g: number,
@@ -930,12 +1001,9 @@ export class TemplateRenderer {
         for (const input of inputs) {
             const ariaRgb = input.getAttribute("aria-label") ?? "";
             const styleRgb = getComputedStyle(input).backgroundColor;
-
             const rgb = parseRgb(ariaRgb) ?? parseRgb(styleRgb);
 
-            if (!rgb) continue;
-
-            if (rgbKey(...rgb) === key) {
+            if (rgb && rgbKey(...rgb) === key) {
                 return input;
             }
         }
@@ -943,7 +1011,7 @@ export class TemplateRenderer {
         return undefined;
     }
 
-    private handlePointerDown = (event: PointerEvent) => {
+    private handlePointerDown = (event: PointerEvent): void => {
         this.pointerStart = {
             x: event.clientX,
             y: event.clientY,
@@ -952,7 +1020,7 @@ export class TemplateRenderer {
         this.pointerDragged = false;
     };
 
-    private handlePointerMove = (event: PointerEvent) => {
+    private handlePointerMove = (event: PointerEvent): void => {
         if (!this.pointerStart || this.pointerDragged) return;
 
         const dx = event.clientX - this.pointerStart.x;
@@ -965,11 +1033,11 @@ export class TemplateRenderer {
         }
     };
 
-    private handlePointerUp = () => {
+    private handlePointerUp = (): void => {
         this.pointerStart = undefined;
     };
 
-    private handleCanvasClick = (event: MouseEvent) => {
+    private handleCanvasClick = (event: MouseEvent): void => {
         if (this.pointerDragged) {
             this.pointerDragged = false;
             this.clearHighlight();
@@ -1020,6 +1088,7 @@ export class TemplateRenderer {
         const localX = pixelX - rendered.template.x;
         const localY = pixelY - rendered.template.y;
         const pixelIndex = (localY * pixels.width + localX) * 4;
+
         const color: [number, number, number] = [
             pixels.data[pixelIndex],
             pixels.data[pixelIndex + 1],
@@ -1063,19 +1132,19 @@ export class TemplateRenderer {
         return undefined;
     }
 
-    private setSelectedTemplate(template: Template | undefined) {
+    private setSelectedTemplate(template: Template | undefined): void {
         if (this.selectedTemplate === template) return;
 
         this.selectedTemplate = template;
         this.onTemplateSelected?.(template);
     }
 
-    private highlightInput(input: HTMLInputElement) {
+    private highlightInput(input: HTMLInputElement): void {
         this.highlightedInput = input;
         this.syncHighlightPosition();
     }
 
-    private syncHighlightPosition = () => {
+    private syncHighlightPosition = (): void => {
         const input = this.highlightedInput;
 
         if (!input || !input.isConnected) {
@@ -1104,36 +1173,40 @@ export class TemplateRenderer {
         });
     };
 
-    private clearHighlight() {
+    private clearHighlight(): void {
         this.highlightedInput = undefined;
         this.highlight.style.display = "none";
     }
 
-    private clearAnimationTimer() {
+    private handleWindowGeometryChange = (): void => {
+        this.syncHighlightPosition();
+    };
+
+    // -------------------------------------------------------------------------
+    // Animation scheduling
+    // -------------------------------------------------------------------------
+
+    private clearAnimationTimer(): void {
         if (this.animationTimer !== undefined) {
             window.clearTimeout(this.animationTimer);
             this.animationTimer = undefined;
         }
     }
 
-    private scheduleAnimationRender() {
+    private scheduleAnimationRender(): void {
         this.clearAnimationTimer();
 
         const now = Date.now() / 1000;
         let nextFrameTimestamp = Number.POSITIVE_INFINITY;
 
         for (const template of this.templates) {
-            const frameCount = template.frameCount;
-            const secondsPerFrame = template.secondsPerFrame;
-            const startTimestamp = template.startTimestamp;
+            const { frameCount, secondsPerFrame, startTimestamp } = template;
 
             if (
                 !Number.isInteger(frameCount) ||
                 frameCount === undefined ||
                 frameCount <= 1 ||
-                typeof template.frameWidth !== "number" ||
-                !Number.isFinite(template.frameWidth) ||
-                template.frameWidth <= 0 ||
+                getTemplateFrameWidth(template) === undefined ||
                 typeof secondsPerFrame !== "number" ||
                 !Number.isFinite(secondsPerFrame) ||
                 secondsPerFrame <= 0 ||
@@ -1165,31 +1238,25 @@ export class TemplateRenderer {
         }, delay + 5);
     }
 
-    async render() {
-        this.clearAnimationTimer();
+    // -------------------------------------------------------------------------
+    // Rendering pipeline
+    // -------------------------------------------------------------------------
 
-        const version = ++this.renderVersion;
-        const renderTimestamp = Date.now() / 1000;
-
-        const imageJobs = this.templates.flatMap((template) =>
+    private async loadTemplates(
+        timestamp: number,
+    ): Promise<RenderedTemplate[]> {
+        const jobs = this.templates.flatMap((template) =>
             template.sources.map(async (url) => {
                 try {
                     const frameIndex = getTemplateFrameIndex(
                         template,
-                        renderTimestamp,
+                        timestamp,
                     );
-                    const frameWidth =
-                        template.frameCount !== undefined &&
-                        template.frameCount > 1 &&
-                        typeof template.frameWidth === "number" &&
-                        Number.isFinite(template.frameWidth) &&
-                        template.frameWidth > 0
-                            ? template.frameWidth
-                            : undefined;
+
                     const pixels = await getTemplatePixels(
                         url,
                         frameIndex,
-                        frameWidth,
+                        getTemplateFrameWidth(template),
                     );
 
                     if (!pixels) {
@@ -1199,10 +1266,15 @@ export class TemplateRenderer {
                             url,
                             frameIndex,
                         );
+
                         return null;
                     }
 
-                    return { template, sourceUrl: url, pixels };
+                    return {
+                        template,
+                        sourceUrl: url,
+                        pixels,
+                    };
                 } catch (error) {
                     console.error(
                         "[Ludwig] Failed to load template image:",
@@ -1216,69 +1288,120 @@ export class TemplateRenderer {
             }),
         );
 
-        const loaded = await Promise.all(imageJobs);
+        const loaded = await Promise.all(jobs);
+
+        return loaded.filter((item): item is RenderedTemplate => item !== null);
+    }
+
+    async render(): Promise<void> {
+        this.clearAnimationTimer();
+
+        const version = ++this.renderVersion;
+        const timestamp = Date.now() / 1000;
+
+        const loaded = await this.loadTemplates(timestamp);
 
         if (version !== this.renderVersion) return;
-
         if (this.refreshingImage) return;
 
         this.syncDimensions();
 
         if (this.sourceWidth <= 0 || this.sourceHeight <= 0) return;
 
-        this.renderedTemplates = loaded.filter(
-            (item): item is RenderedTemplate => item !== null,
-        );
-
-        const ctx = this.context;
+        this.renderedTemplates = loaded;
 
         const scaleX = this.overlay.width / this.sourceWidth;
         const scaleY = this.overlay.height / this.sourceHeight;
 
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
+        this.clearOverlay();
 
         const focusMode = this.options.focusMode === true;
-        const templateDisplayMode = this.options.templateDisplayMode ?? "half";
-        const focusDimMode = this.options.focusDimMode ?? "partial";
+        const displayMode = this.options.templateDisplayMode ?? "half";
+        const dimMode = this.options.focusDimMode ?? "partial";
 
         if (focusMode) {
-            ctx.fillStyle =
-                focusDimMode === "full"
-                    ? "rgba(0, 0, 0, 1)"
-                    : "rgba(0, 0, 0, 0.55)";
-            ctx.fillRect(0, 0, this.overlay.width, this.overlay.height);
+            this.drawFocusDim(dimMode);
         }
 
-        const occupied = new Uint8Array(this.sourceWidth * this.sourceHeight);
-        let coveredPixels = 0;
+        const owners = this.buildPixelOwnership();
+        this.dispatchCoverage(owners);
 
-        for (const item of this.renderedTemplates) {
-            const { template, pixels } = item;
-            const data = pixels.data;
+        if (focusMode) {
+            this.clearCoveredPixels(owners, scaleX, scaleY);
+        }
+
+        if (displayMode !== "off") {
+            this.drawTemplates(owners, scaleX, scaleY, displayMode);
+        }
+
+        this.scheduleAnimationRender();
+    }
+
+    private clearOverlay(): void {
+        this.context.setTransform(1, 0, 0, 1, 0, 0);
+        this.context.clearRect(0, 0, this.overlay.width, this.overlay.height);
+    }
+
+    private drawFocusDim(dimMode: "partial" | "full"): void {
+        this.context.fillStyle =
+            dimMode === "full" ? "rgba(0, 0, 0, 1)" : "rgba(0, 0, 0, 0.55)";
+
+        this.context.fillRect(0, 0, this.overlay.width, this.overlay.height);
+    }
+
+    /**
+     * Records which template owns each board pixel.
+     *
+     * Earlier templates take precedence, matching the original rendering
+     * order. A value of -1 means that no template covers the pixel.
+     */
+    private buildPixelOwnership(): Int32Array {
+        const totalPixels = this.sourceWidth * this.sourceHeight;
+        const owners = new Int32Array(totalPixels);
+        owners.fill(-1);
+
+        for (
+            let templateIndex = 0;
+            templateIndex < this.renderedTemplates.length;
+            templateIndex++
+        ) {
+            const { template, pixels } = this.renderedTemplates[templateIndex];
 
             for (let y = 0; y < pixels.height; y++) {
                 for (let x = 0; x < pixels.width; x++) {
-                    const index = (y * pixels.width + x) * 4;
-                    if (data[index + 3] === 0) continue;
+                    const pixelIndex = (y * pixels.width + x) * 4;
 
-                    const pixelX = template.x + x;
-                    const pixelY = template.y + y;
+                    if (pixels.data[pixelIndex + 3] === 0) continue;
+
+                    const boardX = template.x + x;
+                    const boardY = template.y + y;
 
                     if (
-                        pixelX < 0 ||
-                        pixelY < 0 ||
-                        pixelX >= this.sourceWidth ||
-                        pixelY >= this.sourceHeight
-                    )
+                        boardX < 0 ||
+                        boardY < 0 ||
+                        boardX >= this.sourceWidth ||
+                        boardY >= this.sourceHeight
+                    ) {
                         continue;
+                    }
 
-                    const occupiedIndex = pixelY * this.sourceWidth + pixelX;
-                    if (occupied[occupiedIndex]) continue;
-                    occupied[occupiedIndex] = 1;
-                    coveredPixels++;
+                    const boardIndex = boardY * this.sourceWidth + boardX;
+
+                    if (owners[boardIndex] !== -1) continue;
+
+                    owners[boardIndex] = templateIndex;
                 }
             }
+        }
+
+        return owners;
+    }
+
+    private dispatchCoverage(owners: Int32Array): void {
+        let coveredPixels = 0;
+
+        for (const owner of owners) {
+            if (owner !== -1) coveredPixels++;
         }
 
         window.dispatchEvent(
@@ -1289,118 +1412,142 @@ export class TemplateRenderer {
                 },
             }),
         );
+    }
 
-        if (focusMode) {
-            for (let pixelY = 0; pixelY < this.sourceHeight; pixelY++) {
-                for (let pixelX = 0; pixelX < this.sourceWidth; pixelX++) {
-                    if (!occupied[pixelY * this.sourceWidth + pixelX]) continue;
+    private clearCoveredPixels(
+        owners: Int32Array,
+        scaleX: number,
+        scaleY: number,
+    ): void {
+        const context = this.context;
 
-                    const left = Math.round(pixelX * scaleX);
-                    const top = Math.round(pixelY * scaleY);
-                    const right = Math.round((pixelX + 1) * scaleX);
-                    const bottom = Math.round((pixelY + 1) * scaleY);
-                    ctx.clearRect(
-                        left,
-                        top,
-                        Math.max(1, right - left),
-                        Math.max(1, bottom - top),
+        for (let pixelY = 0; pixelY < this.sourceHeight; pixelY++) {
+            for (let pixelX = 0; pixelX < this.sourceWidth; pixelX++) {
+                const boardIndex = pixelY * this.sourceWidth + pixelX;
+
+                if (owners[boardIndex] === -1) continue;
+
+                const left = Math.round(pixelX * scaleX);
+                const top = Math.round(pixelY * scaleY);
+                const right = Math.round((pixelX + 1) * scaleX);
+                const bottom = Math.round((pixelY + 1) * scaleY);
+
+                context.clearRect(
+                    left,
+                    top,
+                    Math.max(1, right - left),
+                    Math.max(1, bottom - top),
+                );
+            }
+        }
+    }
+
+    private drawTemplates(
+        owners: Int32Array,
+        scaleX: number,
+        scaleY: number,
+        displayMode: "half" | "full",
+    ): void {
+        for (
+            let templateIndex = 0;
+            templateIndex < this.renderedTemplates.length;
+            templateIndex++
+        ) {
+            const { template, pixels } = this.renderedTemplates[templateIndex];
+
+            const data = pixels.data;
+
+            for (let y = 0; y < pixels.height; y++) {
+                for (let x = 0; x < pixels.width; x++) {
+                    const pixelIndex = (y * pixels.width + x) * 4;
+                    const alpha = data[pixelIndex + 3];
+
+                    if (alpha === 0) continue;
+
+                    const boardX = template.x + x;
+                    const boardY = template.y + y;
+
+                    if (
+                        boardX < 0 ||
+                        boardY < 0 ||
+                        boardX >= this.sourceWidth ||
+                        boardY >= this.sourceHeight
+                    ) {
+                        continue;
+                    }
+
+                    const boardIndex = boardY * this.sourceWidth + boardX;
+
+                    if (owners[boardIndex] !== templateIndex) continue;
+
+                    this.drawTemplatePixel(
+                        boardX,
+                        boardY,
+                        data,
+                        pixelIndex,
+                        alpha,
+                        scaleX,
+                        scaleY,
+                        displayMode,
                     );
                 }
             }
         }
-
-        if (templateDisplayMode !== "off") {
-            for (const item of this.renderedTemplates) {
-                const { template, pixels } = item;
-                const data = pixels.data;
-
-                for (let y = 0; y < pixels.height; y++) {
-                    for (let x = 0; x < pixels.width; x++) {
-                        const index = (y * pixels.width + x) * 4;
-                        const alpha = data[index + 3];
-                        if (alpha === 0) continue;
-
-                        const pixelX = template.x + x;
-                        const pixelY = template.y + y;
-                        if (
-                            pixelX < 0 ||
-                            pixelY < 0 ||
-                            pixelX >= this.sourceWidth ||
-                            pixelY >= this.sourceHeight
-                        )
-                            continue;
-
-                        let claimedByEarlierTemplate = false;
-                        for (const earlier of this.renderedTemplates) {
-                            if (earlier === item) break;
-                            const localX = pixelX - earlier.template.x;
-                            const localY = pixelY - earlier.template.y;
-                            if (
-                                localX >= 0 &&
-                                localY >= 0 &&
-                                localX < earlier.pixels.width &&
-                                localY < earlier.pixels.height &&
-                                earlier.pixels.data[
-                                    (localY * earlier.pixels.width + localX) *
-                                        4 +
-                                        3
-                                ] > 0
-                            ) {
-                                claimedByEarlierTemplate = true;
-                                break;
-                            }
-                        }
-                        if (claimedByEarlierTemplate) continue;
-
-                        const centerX = (pixelX + 0.5) * scaleX;
-                        const centerY = (pixelY + 0.5) * scaleY;
-                        let left: number;
-                        let top: number;
-                        let width: number;
-                        let height: number;
-
-                        if (templateDisplayMode === "full") {
-                            left = Math.round(pixelX * scaleX);
-                            top = Math.round(pixelY * scaleY);
-                            width = Math.max(
-                                1,
-                                Math.round((pixelX + 1) * scaleX) - left,
-                            );
-                            height = Math.max(
-                                1,
-                                Math.round((pixelY + 1) * scaleY) - top,
-                            );
-                        } else {
-                            const targetSize = Math.min(scaleX, scaleY) * 0.5;
-                            const size = Math.max(
-                                1,
-                                Math.round((targetSize - 1) / 2) * 2 + 1,
-                            );
-                            left = Math.round(centerX - size / 2);
-                            top = Math.round(centerY - size / 2);
-                            width = size;
-                            height = size;
-                        }
-
-                        ctx.fillStyle = `rgba(${data[index]}, ${data[index + 1]}, ${data[index + 2]}, ${alpha / 255})`;
-                        ctx.fillRect(left, top, width, height);
-                    }
-                }
-            }
-        }
-
-        this.scheduleAnimationRender();
     }
 
-    destroy() {
+    private drawTemplatePixel(
+        pixelX: number,
+        pixelY: number,
+        data: Uint8ClampedArray,
+        dataIndex: number,
+        alpha: number,
+        scaleX: number,
+        scaleY: number,
+        displayMode: "half" | "full",
+    ): void {
+        let left: number;
+        let top: number;
+        let width: number;
+        let height: number;
+
+        if (displayMode === "full") {
+            left = Math.round(pixelX * scaleX);
+            top = Math.round(pixelY * scaleY);
+
+            width = Math.max(1, Math.round((pixelX + 1) * scaleX) - left);
+
+            height = Math.max(1, Math.round((pixelY + 1) * scaleY) - top);
+        } else {
+            const centerX = (pixelX + 0.5) * scaleX;
+            const centerY = (pixelY + 0.5) * scaleY;
+            const targetSize = Math.min(scaleX, scaleY) * 0.5;
+
+            const size = Math.max(1, Math.round((targetSize - 1) / 2) * 2 + 1);
+
+            left = Math.round(centerX - size / 2);
+            top = Math.round(centerY - size / 2);
+            width = size;
+            height = size;
+        }
+
+        this.context.fillStyle = `rgba(${data[dataIndex]}, ${data[dataIndex + 1]}, ${data[dataIndex + 2]}, ${alpha / 255})`;
+
+        this.context.fillRect(left, top, width, height);
+    }
+
+    // -------------------------------------------------------------------------
+    // Cleanup
+    // -------------------------------------------------------------------------
+
+    destroy(): void {
         this.renderVersion++;
         this.clearAnimationTimer();
 
         this.attributeObserver.disconnect();
 
         this.source.removeEventListener("click", this.handleCanvasClick);
-
         this.source.removeEventListener("pointerdown", this.handlePointerDown);
+
         window.removeEventListener("pointermove", this.handlePointerMove);
         window.removeEventListener("pointerup", this.handlePointerUp);
         window.removeEventListener("pointercancel", this.handlePointerUp);
@@ -1410,6 +1557,7 @@ export class TemplateRenderer {
             this.handleWindowGeometryChange,
             true,
         );
+
         window.removeEventListener("resize", this.handleWindowGeometryChange);
 
         this.highlight.remove();
@@ -1422,7 +1570,6 @@ export class TemplateRenderer {
         }
 
         this.setSelectedTemplate(undefined);
-
         this.renderedTemplates = [];
     }
 }
