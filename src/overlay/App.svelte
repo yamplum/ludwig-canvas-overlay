@@ -832,11 +832,39 @@
 				const storedSources = await getSources();
 				if (cancelled) return;
 
-				sources = storedSources;
+				// A ?charity=<template URL> parameter is an alternative way to add
+				// a source. Support repeated parameters and avoid duplicate URLs.
+				const charityUrls = new URLSearchParams(window.location.search)
+					.getAll("charity")
+					.map((value) => normalizeHttpUrl(value.trim()))
+					.filter((url): url is string => Boolean(url));
 
-				for (const source of storedSources) {
+				const knownUrls = new Set(storedSources.map((source) => source.url));
+				const addedUrls = new Set<string>();
+				const querySources: StoredTemplateSource[] = [];
+
+				for (const url of charityUrls) {
+					if (knownUrls.has(url) || addedUrls.has(url)) continue;
+					addedUrls.add(url);
+					querySources.push({
+						id: crypto.randomUUID(),
+						url,
+						addedAt: Date.now(),
+					});
+				}
+
+				const initialSources = [...storedSources, ...querySources];
+				sources = initialSources;
+
+				if (querySources.length > 0) {
+					await saveSources(initialSources);
+					if (cancelled) return;
+				}
+
+				for (const source of initialSources) {
 					// Fetch the live source on every page load. The stored snapshot is
-					// retained if the URL cannot be reached.
+					// retained if the URL cannot be reached. Query sources are fetched
+					// immediately as well as being persisted for future visits.
 					if (source.url) {
 						void loadSource(source, !source.parentUrl, true);
 					}
