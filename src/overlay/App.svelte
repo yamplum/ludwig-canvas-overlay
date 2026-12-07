@@ -832,10 +832,13 @@
 				const storedSources = await getSources();
 				if (cancelled) return;
 
-				// A ?charity=<template URL> parameter is an alternative way to add
-				// a source. Support repeated parameters and avoid duplicate URLs.
-				const charityUrls = new URLSearchParams(window.location.search)
-					.getAll("charity")
+				// ?charity=<template URL> and #charity=<template URL> are
+				// alternative ways to add sources. Support repeated parameters
+				// in both locations and avoid duplicate URLs.
+				const charityUrls = [
+					...new URLSearchParams(window.location.search).getAll("charity"),
+					...new URLSearchParams(window.location.hash.slice(1)).getAll("charity"),
+				]
 					.map((value) => normalizeHttpUrl(value.trim()))
 					.filter((url): url is string => Boolean(url));
 
