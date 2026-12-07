@@ -5,6 +5,9 @@ export type RenderMode = "color" | "index";
 
 export interface RenderOptions {
     mode: RenderMode;
+    focusMode?: boolean;
+    templateDisplayMode?: "off" | "half" | "full";
+    focusDimMode?: "partial" | "full";
 }
 
 interface RenderedTemplate {
@@ -91,9 +94,7 @@ function getTemplateFrameIndex(template: Template, now: number): number {
     if (now < startTimestamp) return 0;
 
     // Animation stops on the final frame; it never wraps back to frame zero.
-    const elapsedFrames = Math.floor(
-        (now - startTimestamp) / secondsPerFrame,
-    );
+    const elapsedFrames = Math.floor((now - startTimestamp) / secondsPerFrame);
 
     return Math.min(frameCount - 1, Math.max(0, elapsedFrames));
 }
@@ -123,6 +124,7 @@ export class TemplateRenderer {
     private pointerStart?: { x: number; y: number };
     private pointerDragged = false;
     private selectedTemplate?: Template;
+    private options: Partial<RenderOptions> = {};
 
     constructor(
         private source: HTMLCanvasElement,
@@ -256,8 +258,32 @@ export class TemplateRenderer {
         void this.render();
     }
 
-    setOptions(_options: Partial<RenderOptions>) {
-        // Kept for compatibility with the existing controller.
+    setOptions(options: Partial<RenderOptions>) {
+        const previousFocusMode = this.options.focusMode === true;
+        const previousTemplateDisplayMode =
+            this.options.templateDisplayMode ?? "half";
+        const previousFocusDimMode = this.options.focusDimMode ?? "partial";
+
+        this.options = {
+            ...this.options,
+            ...options,
+        };
+
+        const focusMode = this.options.focusMode === true;
+        // Outside focus mode, templates always use their normal 50% rendering.
+        // The stored visibility choice only takes effect while focus mode is on.
+        const templateDisplayMode = focusMode
+            ? this.options.templateDisplayMode ?? "off"
+            : "half";
+        const focusDimMode = this.options.focusDimMode ?? "partial";
+
+        if (
+            previousFocusMode !== focusMode ||
+            previousTemplateDisplayMode !== templateDisplayMode ||
+            (focusMode && previousFocusDimMode !== focusDimMode)
+        ) {
+            void this.render();
+        }
     }
 
     /**
@@ -547,10 +573,7 @@ export class TemplateRenderer {
                     ? startTimestamp
                     : startTimestamp + (currentFrame + 1) * secondsPerFrame;
 
-            nextFrameTimestamp = Math.min(
-                nextFrameTimestamp,
-                nextBoundary,
-            );
+            nextFrameTimestamp = Math.min(nextFrameTimestamp, nextBoundary);
         }
 
         if (!Number.isFinite(nextFrameTimestamp)) return;
@@ -668,10 +691,25 @@ export class TemplateRenderer {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
 
-        // Track which canvas pixels have already been claimed by an earlier template.
-        const occupied = new Uint8Array(this.source.width * this.source.height);
+        const focusMode = this.options.focusMode === true;
+        const templateDisplayMode = this.options.templateDisplayMode ?? "half";
+        const focusDimMode = this.options.focusDimMode ?? "partial";
 
-        // Draw templates in list order. Earlier templates take priority.
+        // Build the focus mask independently from template visibility. The
+        // template footprint is always revealed through the mask, even when
+        // template artwork is set to Off.
+        if (focusMode) {
+            ctx.fillStyle = focusDimMode === "full"
+                ? "rgba(0, 0, 0, 1)"
+                : "rgba(0, 0, 0, 0.55)";
+            ctx.fillRect(0, 0, this.overlay.width, this.overlay.height);
+        }
+
+        // Resolve pixel ownership first so overlapping templates have the
+        // same priority for both the focus cutout and the rendered artwork.
+        const occupied = new Uint8Array(this.source.width * this.source.height);
+        let coveredPixels = 0;
+
         for (const item of this.renderedTemplates) {
             const { template, pixels } = item;
             const data = pixels.data;
@@ -679,42 +717,110 @@ export class TemplateRenderer {
             for (let y = 0; y < pixels.height; y++) {
                 for (let x = 0; x < pixels.width; x++) {
                     const index = (y * pixels.width + x) * 4;
-                    const alpha = data[index + 3];
-
-                    if (alpha === 0) continue;
+                    if (data[index + 3] === 0) continue;
 
                     const pixelX = template.x + x;
                     const pixelY = template.y + y;
 
                     if (
-                        pixelX < 0 ||
-                        pixelY < 0 ||
+                        pixelX < 0 || pixelY < 0 ||
                         pixelX >= this.source.width ||
                         pixelY >= this.source.height
-                    ) {
-                        continue;
-                    }
+                    ) continue;
 
                     const occupiedIndex = pixelY * this.source.width + pixelX;
-
                     if (occupied[occupiedIndex]) continue;
-
                     occupied[occupiedIndex] = 1;
+                    coveredPixels++;
+                }
+            }
+        }
 
-                    const centerX = (pixelX + 0.5) * scaleX;
-                    const centerY = (pixelY + 0.5) * scaleY;
+        window.dispatchEvent(
+            new CustomEvent("ludwig-template-coverage", {
+                detail: {
+                    coveredPixels,
+                    totalPixels: this.source.width * this.source.height,
+                },
+            }),
+        );
 
-                    const size = Math.max(
-                        1,
-                        Math.round(Math.min(scaleX, scaleY) * 0.5),
-                    );
+        // Cut the complete template footprint out of the dimming layer.
+        if (focusMode) {
+            for (let pixelY = 0; pixelY < this.source.height; pixelY++) {
+                for (let pixelX = 0; pixelX < this.source.width; pixelX++) {
+                    if (!occupied[pixelY * this.source.width + pixelX]) continue;
 
-                    const left = Math.round(centerX - size / 2);
-                    const top = Math.round(centerY - size / 2);
+                    const left = Math.round(pixelX * scaleX);
+                    const top = Math.round(pixelY * scaleY);
+                    const right = Math.round((pixelX + 1) * scaleX);
+                    const bottom = Math.round((pixelY + 1) * scaleY);
+                    ctx.clearRect(left, top, Math.max(1, right - left), Math.max(1, bottom - top));
+                }
+            }
+        }
 
-                    ctx.fillStyle = `rgba(${data[index]}, ${data[index + 1]}, ${data[index + 2]}, ${alpha / 255})`;
+        // Render template artwork according to its independent visibility mode.
+        if (templateDisplayMode !== "off") {
+            for (const item of this.renderedTemplates) {
+                const { template, pixels } = item;
+                const data = pixels.data;
 
-                    ctx.fillRect(left, top, size, size);
+                for (let y = 0; y < pixels.height; y++) {
+                    for (let x = 0; x < pixels.width; x++) {
+                        const index = (y * pixels.width + x) * 4;
+                        const alpha = data[index + 3];
+                        if (alpha === 0) continue;
+
+                        const pixelX = template.x + x;
+                        const pixelY = template.y + y;
+                        if (
+                            pixelX < 0 || pixelY < 0 ||
+                            pixelX >= this.source.width ||
+                            pixelY >= this.source.height
+                        ) continue;
+
+                        // Only the first template claiming a canvas pixel is drawn.
+                        let claimedByEarlierTemplate = false;
+                        for (const earlier of this.renderedTemplates) {
+                            if (earlier === item) break;
+                            const localX = pixelX - earlier.template.x;
+                            const localY = pixelY - earlier.template.y;
+                            if (
+                                localX >= 0 && localY >= 0 &&
+                                localX < earlier.pixels.width &&
+                                localY < earlier.pixels.height &&
+                                earlier.pixels.data[(localY * earlier.pixels.width + localX) * 4 + 3] > 0
+                            ) {
+                                claimedByEarlierTemplate = true;
+                                break;
+                            }
+                        }
+                        if (claimedByEarlierTemplate) continue;
+
+                        const centerX = (pixelX + 0.5) * scaleX;
+                        const centerY = (pixelY + 0.5) * scaleY;
+                        let left: number;
+                        let top: number;
+                        let width: number;
+                        let height: number;
+
+                        if (templateDisplayMode === "full") {
+                            left = Math.round(pixelX * scaleX);
+                            top = Math.round(pixelY * scaleY);
+                            width = Math.max(1, Math.round((pixelX + 1) * scaleX) - left);
+                            height = Math.max(1, Math.round((pixelY + 1) * scaleY) - top);
+                        } else {
+                            const size = Math.max(1, Math.round(Math.min(scaleX, scaleY) * 0.5));
+                            left = Math.round(centerX - size / 2);
+                            top = Math.round(centerY - size / 2);
+                            width = size;
+                            height = size;
+                        }
+
+                        ctx.fillStyle = `rgba(${data[index]}, ${data[index + 1]}, ${data[index + 2]}, ${alpha / 255})`;
+                        ctx.fillRect(left, top, width, height);
+                    }
                 }
             }
         }

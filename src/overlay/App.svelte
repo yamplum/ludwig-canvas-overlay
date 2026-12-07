@@ -17,6 +17,9 @@
 	const NOTIFICATION_SOUND_URL_KEY = "pixelReadySoundUrl";
 	const NOTIFICATIONS_ENABLED_KEY = "notificationsEnabled";
 	const SOUND_ENABLED_KEY = "notificationSoundEnabled";
+	const FOCUS_MODE_KEY = "focusModeEnabled";
+	const TEMPLATE_DISPLAY_MODE_KEY = "templateDisplayMode";
+	const FOCUS_DIM_MODE_KEY = "focusDimMode";
 
 	const DEFAULT_NOTIFICATION_SOUND_URL =
 		"https://pxls.daavko.moe/sounds/wan-wan.mp3";
@@ -31,6 +34,11 @@
 	interface ObservedFrame {
 		signature: string;
 		frame: number;
+	}
+
+	interface TemplateCoverage {
+		coveredPixels: number;
+		totalPixels: number;
 	}
 
 	interface TemplateAnimationInfo {
@@ -56,6 +64,13 @@
 	let allTemplatesVisible = $state(true);
 	let sourceVisibility = $state<Record<string, boolean>>({});
 	let templateVisibility = $state<Record<string, boolean>>({});
+	let focusMode = $state(false);
+	let templateDisplayMode = $state<"off" | "half" | "full">("half");
+	let focusDimMode = $state<"partial" | "full">("partial");
+	let templateCoverage = $state<TemplateCoverage>({
+		coveredPixels: 0,
+		totalPixels: 0,
+	});
 
 	let controller = $state<CanvasOverlayController | undefined>(undefined);
 	let selectedTemplate = $state<Template | undefined>(undefined);
@@ -76,6 +91,21 @@
 	function setPanelOpen(value: boolean) {
 		open = value;
 		void GM_setValue(PANEL_OPEN_KEY, value);
+	}
+
+	function setFocusMode(value: boolean) {
+		focusMode = value;
+		void GM_setValue(FOCUS_MODE_KEY, value);
+	}
+
+	function setTemplateDisplayMode(value: "off" | "half" | "full") {
+		templateDisplayMode = value;
+		void GM_setValue(TEMPLATE_DISPLAY_MODE_KEY, value);
+	}
+
+	function setFocusDimMode(value: "partial" | "full") {
+		focusDimMode = value;
+		void GM_setValue(FOCUS_DIM_MODE_KEY, value);
 	}
 
 	function setNotificationsEnabled(value: boolean) {
@@ -184,7 +214,10 @@
 			: undefined;
 	}
 
-	function getCurrentFrameIndex(template: Template, nowSeconds: number): number {
+	function getCurrentFrameIndex(
+		template: Template,
+		nowSeconds: number,
+	): number {
 		const frameCount = getFrameCount(template);
 		const secondsPerFrame = template.secondsPerFrame;
 		const startTimestamp = template.startTimestamp;
@@ -257,7 +290,8 @@
 			};
 		}
 
-		const nextBoundary = startTimestamp! + (frameIndex + 1) * secondsPerFrame!;
+		const nextBoundary =
+			startTimestamp! + (frameIndex + 1) * secondsPerFrame!;
 
 		return {
 			frameCount,
@@ -357,10 +391,13 @@
 		if (!Number.isFinite(nextBoundary)) return;
 
 		const delay = Math.max(0, (nextBoundary - nowSeconds) * 1000);
-		frameNotificationTimer = window.setTimeout(() => {
-			frameNotificationTimer = undefined;
-			checkFrameChanges(templates);
-		}, Math.min(delay + 25, MAX_TIMEOUT));
+		frameNotificationTimer = window.setTimeout(
+			() => {
+				frameNotificationTimer = undefined;
+				checkFrameChanges(templates);
+			},
+			Math.min(delay + 25, MAX_TIMEOUT),
+		);
 	}
 
 	function checkFrameChanges(templates: AnimatedTemplate[]) {
@@ -368,7 +405,10 @@
 
 		for (const item of templates) {
 			const signature = getAnimationSignature(item.template);
-			const currentFrame = getCurrentFrameIndex(item.template, nowSeconds);
+			const currentFrame = getCurrentFrameIndex(
+				item.template,
+				nowSeconds,
+			);
 			const previous = lastObservedFrames.get(item.key);
 
 			if (!previous || previous.signature !== signature) {
@@ -490,9 +530,9 @@
 					result.contentHash === source.contentHash
 						? undefined
 						: {
-							templateSet: result.templateSet,
-							contentHash: result.contentHash,
-						},
+								templateSet: result.templateSet,
+								contentHash: result.contentHash,
+							},
 				lastCheckedAt: Date.now(),
 			};
 
@@ -788,6 +828,18 @@
 		let cancelled = false;
 
 		open = GM_getValue<boolean>(PANEL_OPEN_KEY, false);
+		focusMode = GM_getValue<boolean>(FOCUS_MODE_KEY, false);
+		const savedTemplateDisplayMode = GM_getValue<string>(
+			TEMPLATE_DISPLAY_MODE_KEY,
+			"half",
+		);
+		templateDisplayMode =
+			savedTemplateDisplayMode === "off" ||
+			savedTemplateDisplayMode === "full"
+				? savedTemplateDisplayMode
+				: "half";
+		const savedFocusDimMode = GM_getValue<string>(FOCUS_DIM_MODE_KEY, "partial");
+		focusDimMode = savedFocusDimMode === "full" ? "full" : "partial";
 
 		collapsedSources = GM_getValue<Record<string, boolean>>(
 			COLLAPSED_SOURCES_KEY,
@@ -816,6 +868,15 @@
 
 		soundUrlInput = notificationSoundUrl;
 
+		const handleTemplateCoverage = (event: Event) => {
+			const detail = (event as CustomEvent<TemplateCoverage>).detail;
+			if (detail) templateCoverage = detail;
+		};
+		window.addEventListener(
+			"ludwig-template-coverage",
+			handleTemplateCoverage,
+		);
+
 		controller = new CanvasOverlayController(
 			"canvas.block.size-full",
 			(template) => (selectedTemplate = template),
@@ -836,13 +897,19 @@
 				// alternative ways to add sources. Support repeated parameters
 				// in both locations and avoid duplicate URLs.
 				const charityUrls = [
-					...new URLSearchParams(window.location.search).getAll("charity"),
-					...new URLSearchParams(window.location.hash.slice(1)).getAll("charity"),
+					...new URLSearchParams(window.location.search).getAll(
+						"charity",
+					),
+					...new URLSearchParams(
+						window.location.hash.slice(1),
+					).getAll("charity"),
 				]
 					.map((value) => normalizeHttpUrl(value.trim()))
 					.filter((url): url is string => Boolean(url));
 
-				const knownUrls = new Set(storedSources.map((source) => source.url));
+				const knownUrls = new Set(
+					storedSources.map((source) => source.url),
+				);
 				const addedUrls = new Set<string>();
 				const querySources: StoredTemplateSource[] = [];
 
@@ -891,6 +958,10 @@
 
 		return () => {
 			cancelled = true;
+			window.removeEventListener(
+				"ludwig-template-coverage",
+				handleTemplateCoverage,
+			);
 			window.clearInterval(interval);
 			window.clearInterval(clockInterval);
 			clearFrameNotificationTimer();
@@ -909,6 +980,14 @@
 		console.log("[Ludwig] App sending templates:", templates.length);
 
 		controller?.setTemplates(templates);
+	});
+
+	$effect(() => {
+		controller?.setOptions({
+			focusMode,
+			templateDisplayMode,
+			focusDimMode,
+		});
 	});
 
 	$effect(() => {
@@ -952,20 +1031,62 @@
 					class="small-button visibility-button"
 					class:active={!allTemplatesVisible}
 					aria-pressed={allTemplatesVisible}
-					aria-label={allTemplatesVisible ? "Hide all templates" : "Show all templates"}
-					title={allTemplatesVisible ? "Hide all templates" : "Show all templates"}
+					aria-label={allTemplatesVisible
+						? "Hide all templates"
+						: "Show all templates"}
+					title={allTemplatesVisible
+						? "Hide all templates"
+						: "Show all templates"}
 					onclick={toggleAllTemplatesVisibility}
 				>
-					<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" style="width: 1.1em; height: 1.1em; display: block;">
-						<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-						<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+					<svg
+						viewBox="0 0 24 24"
+						aria-hidden="true"
+						focusable="false"
+						style="width: 1.1em; height: 1.1em; display: block;"
+					>
+						<path
+							d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.8"
+							stroke-linejoin="round"
+						/>
+						<circle
+							cx="12"
+							cy="12"
+							r="3"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.8"
+						/>
 						{#if !allTemplatesVisible}
-							<path d="m4 4 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+							<path
+								d="m4 4 16 16"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+							/>
 						{/if}
 					</svg>
 				</button>
 			</div>
 
+			<div class="template-coverage">
+				<span class="setting-label">
+					<strong>Template area</strong>
+					<span>Unique canvas pixels covered by enabled templates.</span>
+				</span>
+				<span class="template-coverage-value">
+					{#if templateCoverage.totalPixels > 0}
+						{templateCoverage.coveredPixels.toLocaleString()} / {templateCoverage.totalPixels.toLocaleString()} px
+						<span>{((templateCoverage.coveredPixels / templateCoverage.totalPixels) * 100).toFixed(2)}%</span>
+					{:else}
+						Waiting for canvas…
+					{/if}
+				</span>
+			</div>
 			{#if addingSource}
 				<form
 					class="source-form"
@@ -1036,13 +1157,38 @@
 								aria-pressed={isSourceVisible(source.id)}
 								aria-label={`${isSourceVisible(source.id) ? "Hide" : "Show"} all templates in this source`}
 								title={`${isSourceVisible(source.id) ? "Hide" : "Show"} source templates`}
-								onclick={() => toggleSourceVisibility(source.id)}
+								onclick={() =>
+									toggleSourceVisibility(source.id)}
 							>
-								<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" style="width: 1.1em; height: 1.1em; display: block;">
-									<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-									<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+								<svg
+									viewBox="0 0 24 24"
+									aria-hidden="true"
+									focusable="false"
+									style="width: 1.1em; height: 1.1em; display: block;"
+								>
+									<path
+										d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.8"
+										stroke-linejoin="round"
+									/>
+									<circle
+										cx="12"
+										cy="12"
+										r="3"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.8"
+									/>
 									{#if !isSourceVisible(source.id)}
-										<path d="m4 4 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+										<path
+											d="m4 4 16 16"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2"
+											stroke-linecap="round"
+										/>
 									{/if}
 								</svg>
 							</button>
@@ -1113,7 +1259,7 @@
 										<button
 											class="small-button update-button"
 											onclick={() =>
-											void acceptUpdate(source)}
+												void acceptUpdate(source)}
 										>
 											Update source
 										</button>
@@ -1129,7 +1275,10 @@
 										{@const visible =
 											templateVisibility[key] !== false}
 										{@const animation =
-											getTemplateAnimationInfo(template, clockNow)}
+											getTemplateAnimationInfo(
+												template,
+												clockNow,
+											)}
 
 										<div
 											class="template-row"
@@ -1157,60 +1306,113 @@
 													{template.x}, {template.y}
 													· {template.sources.length} image(s)
 												</span>
-                                                {#if animation}
-                                                    <div class="template-animation-info">
-                                                        <div class="animation-status">
-                                                            <strong class="animation-frame">
-                                                                Frame {animation.frameIndex + 1}
-                                                                <span>of {animation.frameCount}</span>
-                                                            </strong>
+												{#if animation}
+													<div
+														class="template-animation-info"
+													>
+														<div
+															class="animation-status"
+														>
+															<strong
+																class="animation-frame"
+															>
+																Frame {animation.frameIndex +
+																	1}
+																<span>
+																	of {animation.frameCount}
+																</span>
+															</strong>
 
-                                                            {#if !animation.timingAvailable}
-                                                                <span class="animation-countdown">Timing unavailable</span>
-                                                            {:else if animation.nextFrameIn === undefined}
-                                                                <span class="animation-countdown final-frame">Final frame</span>
-                                                            {:else}
-                                                                <span class="animation-countdown">
-                                                                    Next frame in
-                                                                    <strong>{formatDuration(animation.nextFrameIn)}</strong>
-                                                                </span>
-                                                            {/if}
-                                                        </div>
+															{#if !animation.timingAvailable}
+																<span
+																	class="animation-countdown"
+																>
+																	Timing
+																	unavailable
+																</span>
+															{:else if animation.nextFrameIn === undefined}
+																<span
+																	class="animation-countdown final-frame"
+																>
+																	Final frame
+																</span>
+															{:else}
+																<span
+																	class="animation-countdown"
+																>
+																	Next frame
+																	in
+																	<strong>
+																		{formatDuration(
+																			animation.nextFrameIn,
+																		)}
+																	</strong>
+																</span>
+															{/if}
+														</div>
 
-                                                        <div
-                                                            class="animation-progress"
-                                                            role="progressbar"
-                                                            aria-label={`Frame ${animation.frameIndex + 1} of ${animation.frameCount}`}
-                                                            aria-valuemin="1"
-                                                            aria-valuemax={animation.frameCount}
-                                                            aria-valuenow={animation.frameIndex + 1}
-                                                        >
-                                                            <div
-                                                                class="animation-progress-fill"
-                                                                style={`width: ${(animation.frameIndex + 1) / animation.frameCount * 100}%`}
-                                                            ></div>
-                                                        </div>
-                                                    </div>
-                                                {/if}
+														<div
+															class="animation-progress"
+															role="progressbar"
+															aria-label={`Frame ${animation.frameIndex + 1} of ${animation.frameCount}`}
+															aria-valuemin="1"
+															aria-valuemax={animation.frameCount}
+															aria-valuenow={animation.frameIndex +
+																1}
+														>
+															<div
+																class="animation-progress-fill"
+																style={`width: ${((animation.frameIndex + 1) / animation.frameCount) * 100}%`}
+															></div>
+														</div>
+													</div>
+												{/if}
 											</div>
 
 											<button
-								type="button"
-								class="small-button visibility-button"
-								class:active={!visible}
-								aria-pressed={visible}
-								aria-label={`${visible ? "Hide" : "Show"} ${template.name}`}
-								title={`${visible ? "Hide" : "Show"} template`}
-								onclick={() => toggleTemplateVisibility(key)}
-							>
-								<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" style="width: 1.1em; height: 1.1em; display: block;">
-									<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-									<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
-									{#if !visible}
-										<path d="m4 4 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-									{/if}
-								</svg>
-							</button>
+												type="button"
+												class="small-button visibility-button"
+												class:active={!visible}
+												aria-pressed={visible}
+												aria-label={`${visible ? "Hide" : "Show"} ${template.name}`}
+												title={`${visible ? "Hide" : "Show"} template`}
+												onclick={() =>
+													toggleTemplateVisibility(
+														key,
+													)}
+											>
+												<svg
+													viewBox="0 0 24 24"
+													aria-hidden="true"
+													focusable="false"
+													style="width: 1.1em; height: 1.1em; display: block;"
+												>
+													<path
+														d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"
+														fill="none"
+														stroke="currentColor"
+														stroke-width="1.8"
+														stroke-linejoin="round"
+													/>
+													<circle
+														cx="12"
+														cy="12"
+														r="3"
+														fill="none"
+														stroke="currentColor"
+														stroke-width="1.8"
+													/>
+													{#if !visible}
+														<path
+															d="m4 4 16 16"
+															fill="none"
+															stroke="currentColor"
+															stroke-width="2"
+															stroke-linecap="round"
+														/>
+													{/if}
+												</svg>
+											</button>
 										</div>
 									{/each}
 								</div>
@@ -1224,6 +1426,72 @@
 		</section>
 
 		<section>
+			<h2>Display</h2>
+
+			<div class="setting-group">
+				<label class="setting-toggle">
+					<span class="setting-label">
+						<strong>Focus mode</strong>
+						<span>
+							Dim everything outside the template areas.
+						</span>
+					</span>
+					<input
+						type="checkbox"
+						checked={focusMode}
+						onchange={(event) =>
+							setFocusMode(event.currentTarget.checked)}
+					/>
+				</label>
+
+
+				<div
+					class="setting-subgroup"
+					class:disabled={!focusMode}
+					aria-disabled={!focusMode}
+				>
+					<label class="setting-toggle">
+						<span class="setting-label">
+							<strong>Dimming</strong>
+							<span>Choose how strongly areas outside templates are dimmed.</span>
+						</span>
+						<select
+							value={focusDimMode}
+							disabled={!focusMode}
+							onchange={(event) =>
+								setFocusDimMode(event.currentTarget.value as "partial" | "full")}
+						>
+							<option value="partial">Partial dim</option>
+							<option value="full">Full dim</option>
+						</select>
+					</label>
+
+					<label class="setting-toggle">
+						<span class="setting-label">
+							<strong>Template visibility</strong>
+							<span>
+								Choose whether templates are hidden, shown at 50%, or fill each cell.
+							</span>
+						</span>
+						<select
+							value={templateDisplayMode}
+							disabled={!focusMode}
+							onchange={(event) =>
+								setTemplateDisplayMode(
+									event.currentTarget.value as "off" | "half" | "full",
+								)}
+						>
+							<option value="off">Off</option>
+							<option value="half">50%</option>
+							<option value="full">Full size</option>
+						</select>
+					</label>
+				</div>
+
+			</div>
+		</section>
+
+		<section>
 			<h2>Notifications</h2>
 
 			<div class="setting-group">
@@ -1231,8 +1499,8 @@
 					<span class="setting-label">
 						<strong>System notification</strong>
 						<span>
-							Show a desktop notification when your pixel is
-							ready or a template changes frame.
+							Show a desktop notification when your pixel is ready
+							or a template changes frame.
 						</span>
 					</span>
 					<input
@@ -1259,92 +1527,94 @@
 					class:disabled={!notificationsEnabled}
 					aria-disabled={!notificationsEnabled}
 				>
-					<label class="setting-toggle">
-						<span class="setting-label">
-							<strong>Notification sound</strong>
-							<span>
-								Play a sound alongside desktop notifications.
+					<div class="sound-setting">
+						<label class="setting-toggle">
+							<span class="setting-label">
+								<strong>Notification sound</strong>
+								<span>
+									Play a sound alongside desktop notifications.
+								</span>
 							</span>
-						</span>
-						<input
-							type="checkbox"
-							checked={soundEnabled}
-							disabled={!notificationsEnabled}
-							onchange={(event) =>
-								setSoundEnabled(event.currentTarget.checked)}
-						/>
-					</label>
+							<input
+								type="checkbox"
+								checked={soundEnabled}
+								disabled={!notificationsEnabled}
+								onchange={(event) =>
+									setSoundEnabled(event.currentTarget.checked)}
+							/>
+						</label>
 
-					{#if soundEnabled}
-						{#if addingSoundUrl}
-							<form
-								class="source-form"
-								onsubmit={(event) => {
-									event.preventDefault();
-									void saveNotificationSoundUrl();
-								}}
-							>
-								<input
-									type="url"
-									bind:value={soundUrlInput}
-									placeholder="https://example.com/notification.mp3"
-									aria-label="Notification sound URL"
-									aria-invalid={!!soundError}
-									disabled={!notificationsEnabled}
-									required
-								/>
+						<div
+							class="sound-configured"
+							class:disabled={!soundEnabled}
+							aria-disabled={!soundEnabled || !notificationsEnabled}
+						>
+							{#if addingSoundUrl}
+								<form
+									class="source-form"
+									onsubmit={(event) => {
+										event.preventDefault();
+										if (notificationsEnabled && soundEnabled) {
+											void saveNotificationSoundUrl();
+										}
+									}}
+								>
+									<input
+										type="url"
+										bind:value={soundUrlInput}
+										placeholder="https://example.com/notification.mp3"
+										aria-label="Notification sound URL"
+										aria-invalid={!!soundError}
+										disabled={!notificationsEnabled || !soundEnabled}
+										required
+									/>
 
-								{#if soundError}
-									<p class="error">{soundError}</p>
-								{/if}
+									{#if soundError}
+										<p class="error">{soundError}</p>
+									{/if}
 
-								<div class="form-actions">
-									<button
-										type="submit"
-										class="action"
-										disabled={!notificationsEnabled}
-									>
-										Save sound
-									</button>
-									<button
-										type="button"
-										class="small-button cancel-button"
-										onclick={cancelSoundUrlEdit}
-										disabled={!notificationsEnabled}
-									>
-										Cancel
-									</button>
-								</div>
-							</form>
-						{:else}
-							<div class="sound-configured">
+									<div class="form-actions">
+										<button
+											type="submit"
+											class="action"
+											disabled={!notificationsEnabled || !soundEnabled}
+										>
+											Save sound
+										</button>
+										<button
+											type="button"
+											class="small-button cancel-button"
+											onclick={cancelSoundUrlEdit}
+											disabled={!notificationsEnabled || !soundEnabled}
+										>
+											Cancel
+										</button>
+									</div>
+								</form>
+							{:else}
 								<p class="source-url">{notificationSoundUrl}</p>
 
 								<div class="form-actions">
 									<button
 										type="button"
 										class="small-button"
-										onclick={() =>
-											void playNotificationSound()}
-										disabled={!notificationsEnabled ||
-										playingSound}
+										onclick={() => void playNotificationSound()}
+										disabled={!notificationsEnabled || !soundEnabled || playingSound}
 									>
-										{playingSound
-										? "Playing…"
-										: "▶ Preview"}
+										{playingSound ? "Playing…" : "▶ Preview"}
 									</button>
 									<button
 										type="button"
 										class="small-button"
 										onclick={beginSoundUrlEdit}
-										disabled={!notificationsEnabled}
+										disabled={!notificationsEnabled || !soundEnabled}
 									>
 										Change
 									</button>
 								</div>
-							</div>
-						{/if}
-					{/if}
+							{/if}
+						</div>
+					</div>
 				</div>
 
 				{#if soundError && !addingSoundUrl}
@@ -1356,4 +1626,3 @@
 
 	<footer>Ludwig Canvas Overlay · v{__USERSCRIPT_VERSION__}</footer>
 </aside>
-

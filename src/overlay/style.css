@@ -684,8 +684,26 @@ h2 {
 }
 
 .setting-subgroup.disabled .setting-toggle,
-.setting-subgroup.disabled .setting-toggle input {
+.setting-subgroup.disabled .setting-toggle input,
+.setting-subgroup.disabled .setting-toggle select {
     cursor: not-allowed;
+}
+
+.sound-setting {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 9px;
+    border: 1px solid #353535;
+    border-radius: 8px;
+    background: #202020;
+}
+
+.sound-setting > .setting-toggle {
+    padding: 2px 2px 9px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
 }
 
 .sound-configured,
@@ -697,6 +715,25 @@ h2 {
     border: 1px solid #353535;
     border-radius: 7px;
     background: #1c1c1c;
+}
+
+.sound-configured .source-form {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.sound-configured {
+    transition: opacity 150ms ease;
+}
+
+.sound-configured.disabled {
+    opacity: 0.4;
+}
+
+.sound-configured.disabled button,
+.sound-configured.disabled input {
+    cursor: not-allowed;
 }
 
 .sound-configured .source-url {
@@ -728,4 +765,74 @@ footer {
     border-top: 1px solid #333;
     color: var(--text-subtle);
     font-size: 11px;
+}
+
+
+/* Focus-mode template visibility selector */
+.setting-toggle select {
+    flex: 0 0 auto;
+    min-width: 112px;
+    padding: 7px 30px 7px 10px;
+    border: 1px solid var(--accent-border);
+    border-radius: 6px;
+    appearance: none;
+    background-color: var(--surface);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2.5 4.5 3.5 3 3.5-3' fill='none' stroke='%23b9dfc2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    transition:
+        background-color 120ms ease,
+        border-color 120ms ease,
+        box-shadow 120ms ease;
+}
+
+.setting-toggle select:hover {
+    background-color: var(--surface-hover);
+    border-color: #659a74;
+}
+
+.setting-toggle select:focus-visible {
+    outline: 2px solid #83b995;
+    outline-offset: 2px;
+}
+
+.setting-toggle select option {
+    background: var(--surface);
+    color: var(--text);
+}
+
+/* Template coverage counter */
+.template-coverage {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 2px 0 14px;
+    padding: 0 2px;
+    cursor: default;
+}
+
+.template-coverage-value {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.template-coverage-value span {
+    color: #d5f0da;
+    font-size: 13px;
+    font-weight: 700;
 }
