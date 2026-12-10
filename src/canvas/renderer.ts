@@ -25,6 +25,9 @@ import {
 import { PaletteHighlight } from "./paletteHighlight";
 import { RefreshSnapshot } from "./refreshSnapshot";
 import { TemplateOutline } from "./templateOutline";
+import { templateBounds } from "./templateBounds";
+import { navigateTo } from "./navigate";
+import { SitePanZoom } from "../site/panZoom";
 import { onClickWithoutDrag } from "./clickWithoutDrag";
 import type {
     BoardProgress,
@@ -63,6 +66,10 @@ export class TemplateRenderer {
 
     private snapshot: RefreshSnapshot;
     private outline: TemplateOutline;
+    /** Re-places the outline when the site's view moves. */
+    private zoomObserver = new MutationObserver(() => this.outline.refresh());
+    private watchedZoomElement?: HTMLElement;
+    private navigation = 0;
     private highlight = new PaletteHighlight();
     private observer: MutationObserver;
     private removeClickListeners: () => void;
@@ -180,9 +187,45 @@ export class TemplateRenderer {
         }
     }
 
-    /** Outlines a template on the board, or removes the outline. */
-    outlineTemplate(template: Template | undefined): void {
-        void this.outline.show(template);
+    /**
+     * Outlines a template on the board (undefined removes the outline),
+     * dimming the rest of the board if `dim`.
+     */
+    outlineTemplate(template: Template | undefined, dim: boolean): void {
+        this.watchZoom();
+        void this.outline.show(template, dim);
+    }
+
+    /**
+     * Pans and zooms the site's view to a template. `obscuredRight` is the
+     * width our panel covers on the right of the screen.
+     */
+    async navigateTo(template: Template, obscuredRight: number): Promise<void> {
+        const navigation = ++this.navigation;
+        const panZoom = SitePanZoom.find(this.source);
+        const bounds = await templateBounds(template);
+        if (!panZoom || !bounds || navigation !== this.navigation) return;
+
+        await navigateTo({
+            panZoom,
+            boardParent: this.boardParent,
+            board: this.board,
+            bounds,
+            obscuredRight,
+            cancelled: () => navigation !== this.navigation,
+        });
+    }
+
+    private watchZoom(): void {
+        const element = SitePanZoom.find(this.source)?.element;
+        if (!element || element === this.watchedZoomElement) return;
+
+        this.zoomObserver.disconnect();
+        this.zoomObserver.observe(element, {
+            attributes: true,
+            attributeFilter: ["style"],
+        });
+        this.watchedZoomElement = element;
     }
 
     destroy(): void {
@@ -194,6 +237,8 @@ export class TemplateRenderer {
 
         this.highlight.destroy();
         this.snapshot.destroy();
+        this.navigation++;
+        this.zoomObserver.disconnect();
         this.outline.destroy();
         this.overlay.remove();
 

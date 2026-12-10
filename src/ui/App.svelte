@@ -31,6 +31,7 @@
 	import ExperimentalSettings from "./components/settings/ExperimentalSettings.svelte";
 
 	let controller = $state<CanvasOverlayController>();
+	let panel = $state<HTMLElement>();
 	let selectedTemplate = $state<Template>();
 	let progress = $state<BoardProgress>({
 		boardPixels: 0,
@@ -45,6 +46,13 @@
 			onTemplateSelected: (template) => (selectedTemplate = template),
 			onProgress: (value) => (progress = value),
 		});
+
+		outline.navigate = (template) => {
+			// Centre the template in the part of the board the panel leaves.
+			const covered =
+				panelOpen.value && panel ? panel.getBoundingClientRect().width : 0;
+			controller?.navigateTo(template, covered);
+		};
 
 		const cleanups = [
 			clock.start(),
@@ -80,7 +88,7 @@
 	});
 
 	$effect(() => {
-		controller?.outlineTemplate(outline.shown);
+		controller?.outlineTemplate(outline.shown, outline.dim);
 	});
 
 	// Only visible templates send frame-change notifications.
@@ -101,6 +109,7 @@
 </button>
 
 <aside
+	bind:this={panel}
 	id="panel"
 	class:open={panelOpen.value}
 	aria-hidden={!panelOpen.value}
