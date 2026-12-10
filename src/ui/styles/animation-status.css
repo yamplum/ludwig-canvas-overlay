@@ -9,10 +9,8 @@
     width: 100%;
     margin-top: 7px;
     padding: 9px 10px;
-    border: 1px solid rgba(113, 176, 137, 0.42);
     border-radius: 8px;
-    background: linear-gradient(135deg, rgba(54, 100, 68, 0.38), rgba(38, 61, 48, 0.72));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+    background: #7ee0a312;
 }
 
 .animation-status {
@@ -66,7 +64,6 @@
 .animation-progress-fill {
     height: 100%;
     border-radius: inherit;
-    background: #82c493;
-    box-shadow: 0 0 7px rgba(130, 196, 147, 0.25);
+    background: var(--accent-text);
     transition: width 180ms ease;
 }

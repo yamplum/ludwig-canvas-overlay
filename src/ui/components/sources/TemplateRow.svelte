@@ -61,9 +61,6 @@
 					· {formatPercent(progress.correct, progress.total, 0)}
 				{/if}
 			</span>
-			{#if progress && progress.total > 0}
-				<progress max={progress.total} value={progress.correct}></progress>
-			{/if}
 		</span>
 	</button>
 

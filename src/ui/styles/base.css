@@ -3,21 +3,37 @@
 :host {
     all: initial;
 
-    --bg: #181818;
-    --surface: #252525;
-    --surface-hover: #333;
-    --border: #383838;
+    --bg: rgba(20, 21, 24, 0.86);
+    --surface: #24262b;
+    --surface-hover: #2e3036;
+    --border: #30333a;
+    --border-strong: #3a3d44;
+    /* Translucent tints that work on any of the surfaces above. */
+    --tint: #ffffff07;
+    --tint-hover: #ffffff0d;
+    --hairline: #ffffff0d;
+    --well: #0000003d;
 
-    --text: #eee;
-    --text-muted: #999;
-    --text-subtle: #777;
+    --text: #ecedf0;
+    --text-muted: #9a9ca5;
+    --text-subtle: #6d7079;
 
-    --accent: #263d30;
-    --accent-hover: #304d3a;
-    --accent-border: #3b6048;
-    --accent-text: #b9dfc2;
+    --accent: #1f3b2c;
+    --accent-hover: #27493a;
+    --accent-border: #3f7a59;
+    --accent-text: #7ee0a3;
+    --accent-bright: #9ff0bd;
+    --accent-solid: #3fae6c;
 
+    --warning: #f2c97a;
+    --danger: #d78585;
+    --danger-bg: #3a2929;
+    --danger-border: #604040;
     --error: #ff7777;
+
+    --focus-ring: #7ee0a3;
+    --radius: 10px;
+    --font: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
 * {
@@ -25,6 +41,7 @@
 }
 
 button,
-input {
+input,
+select {
     font: inherit;
 }

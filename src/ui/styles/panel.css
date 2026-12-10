@@ -8,9 +8,12 @@
     transform: translateY(-50%);
     width: 42px;
     height: 48px;
-    border: none;
-    border-radius: 8px 0 0 8px;
-    background: #292929;
+    border: 1px solid #ffffff14;
+    border-right: 0;
+    border-radius: 12px 0 0 12px;
+    background: var(--bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     color: white;
     font-size: 18px;
     cursor: pointer;
@@ -19,7 +22,7 @@
 }
 
 .toggle:hover {
-    background: #444;
+    background: var(--surface-hover);
 }
 
 .toggle.active {
@@ -35,11 +38,15 @@ aside {
     width: min(340px, calc(100vw - 24px));
     height: 100vh;
     height: 100dvh;
+    border-left: 1px solid #ffffff12;
     background: var(--bg);
+    backdrop-filter: blur(18px) saturate(1.3);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
     color: var(--text);
-    font-family: system-ui, sans-serif;
+    font-family: var(--font);
     font-size: 14px;
-    box-shadow: -4px 0 24px #0005;
+    letter-spacing: -0.005em;
+    box-shadow: -12px 0 40px #0007;
     transform: translateX(100%);
     transition: transform 200ms ease;
     pointer-events: none;
@@ -54,61 +61,69 @@ header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 20px 8px;
+    padding: 18px 18px 12px;
 }
 
 header h1 {
     margin: 0;
-    font-size: 20px;
-}
-
-header span {
-    display: block;
-    margin-top: 4px;
-    color: var(--text-muted);
-    font-size: 12px;
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
 }
 
 .close {
+    width: 28px;
+    height: 28px;
     border: none;
+    border-radius: 8px;
     background: transparent;
-    color: #aaa;
-    font-size: 20px;
+    color: var(--text-muted);
+    font-size: 14px;
     cursor: pointer;
 }
 
-/* Tabs */
+.close:hover {
+    background: var(--tint-hover);
+    color: white;
+}
+
+/* Tabs: a segmented control */
 .tabs {
     display: flex;
-    gap: 4px;
-    padding: 0 20px;
-    border-bottom: 1px solid #333;
+    gap: 2px;
+    margin: 0 18px;
+    padding: 3px;
+    border-radius: var(--radius);
+    background: #0000004d;
 }
 
 .tabs button {
-    padding: 10px 4px;
-    margin-bottom: -1px;
+    flex: 1;
+    padding: 6px 0;
     border: 0;
-    border-bottom: 2px solid transparent;
+    border-radius: 7px;
     background: transparent;
-    color: #999;
-    font: inherit;
-    font-size: 13px;
+    color: var(--text-muted);
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
 }
 
-.tabs button + button {
-    margin-left: 14px;
-}
-
 .tabs button:hover {
-    color: #ddd;
+    color: var(--text);
 }
 
 .tabs button[aria-selected="true"] {
-    border-bottom-color: var(--accent-text);
-    color: var(--text);
+    background: var(--surface-hover);
+    color: white;
+    box-shadow:
+        0 1px 2px #0006,
+        inset 0 1px 0 #ffffff0d;
+}
+
+.tabs button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
 }
 
 /* Section heading with actions on the right */
@@ -132,27 +147,26 @@ header span {
 }
 
 .chip {
-    height: 26px;
+    height: 24px;
     padding: 0 10px;
-    border: 1px solid #444;
-    border-radius: 13px;
-    background: transparent;
-    color: #aaa;
-    font: inherit;
-    font-size: 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--tint);
+    color: var(--text-muted);
+    font-size: 11px;
     font-weight: 600;
     cursor: pointer;
 }
 
 .chip:hover {
-    border-color: #666;
-    color: #eee;
+    border-color: #5a5d66;
+    color: var(--text);
 }
 
 .chip[aria-pressed="true"] {
-    border-color: #75ad83;
-    background: #263d30;
-    color: #d5f0da;
+    border-color: var(--accent-border);
+    background: #7ee0a31a;
+    color: var(--accent-bright);
 }
 
 /* Content */
@@ -160,7 +174,9 @@ main {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 16px 20px 20px;
+    padding: 16px 18px 18px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
 }
 
 section {
@@ -171,17 +187,17 @@ section {
 
 h2 {
     margin: 0 0 14px;
-    color: #aaa;
-    font-size: 12px;
+    color: var(--text-muted);
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
 /* Footer */
 footer {
-    padding: 14px 20px;
-    border-top: 1px solid #333;
+    padding: 14px 18px;
+    border-top: 1px solid var(--hairline);
     color: var(--text-subtle);
     font-size: 11px;
 }

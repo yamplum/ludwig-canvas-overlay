@@ -10,9 +10,9 @@
     height: 30px;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 8px;
     background: transparent;
-    color: #999;
+    color: var(--text-subtle);
     cursor: pointer;
     transition:
         background 120ms ease,
@@ -26,23 +26,22 @@
 }
 
 .visibility-button:hover {
-    border-color: #444;
-    background: #303030;
-    color: #eee;
+    background: var(--tint-hover);
+    color: var(--text);
 }
 
 .visibility-button[aria-pressed="false"] {
-    color: #c58b8b;
+    color: var(--danger);
 }
 
 .visibility-button[aria-pressed="false"]:hover {
-    border-color: #604040;
-    background: #3a2929;
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
     color: #efaaaa;
 }
 
 .visibility-button:focus-visible {
-    outline: 2px solid #83b995;
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
 }
 

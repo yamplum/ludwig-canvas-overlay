@@ -1,10 +1,10 @@
 /* components/sources/SourceCard.svelte, RemoveSourceButton.svelte */
 
 .source-card {
-    padding: 12px;
+    padding: 4px;
     margin-bottom: 12px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 12px;
+    background: var(--tint);
 }
 
 .source-header {
@@ -13,13 +13,13 @@
     justify-content: space-between;
     gap: 8px;
     overflow-wrap: anywhere;
-    padding: 7px 8px;
-    border-radius: 6px;
+    padding: 8px 10px;
+    border-radius: 9px;
     transition: background 120ms ease;
 }
 
 .source-header:hover {
-    background: #2b2b2b;
+    background: var(--tint-hover);
 }
 
 .source-collapse {
@@ -41,7 +41,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
 }
 
@@ -50,8 +50,8 @@
     flex: 0 0 7px;
     width: 7px;
     height: 7px;
-    border-right: 1.5px solid #999;
-    border-bottom: 1.5px solid #999;
+    border-right: 1.5px solid var(--text-muted);
+    border-bottom: 1.5px solid var(--text-muted);
     transform: rotate(-45deg);
     transition: transform 150ms ease;
 }
@@ -61,7 +61,14 @@
 }
 
 .source-collapse:hover .source-chevron {
-    border-color: #ddd;
+    border-color: var(--text);
+}
+
+.source-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 3px;
 }
 
 .source-actions>.small-button:not(.remove-confirm) {
@@ -73,9 +80,9 @@
     height: 30px;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 8px;
     background: transparent;
-    color: #999;
+    color: var(--text-subtle);
     transition:
         background 120ms ease,
         border-color 120ms ease,
@@ -83,36 +90,47 @@
 }
 
 .source-actions>.small-button:not(.remove-confirm):hover {
-    border-color: #444;
-    background: #303030;
-    color: #eee;
+    background: var(--tint-hover);
+    color: var(--text);
 }
 
 .source-actions>.small-button.remove-button {
-    color: #c77b7b;
+    color: var(--danger);
 }
 
 .source-actions>.small-button.remove-button:hover {
-    border-color: #604040;
-    background: #3a2929;
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
     color: #efaaaa;
 }
 
-.source-actions {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 3px;
+.source-actions .small-button.remove-confirm {
+    padding: 4px 8px;
+    border: 1px solid #a34f4f;
+    border-radius: 6px;
+    background: #593232;
+    color: #f0b0b0;
 }
 
-.source-content {
-    padding: 0 8px 8px;
+.source-actions .small-button.remove-confirm:hover {
+    border-color: #c66b6b;
+    background: #704040;
+    color: #fff;
 }
 
 .source-header button:focus-visible {
-    outline: 2px solid #83b995;
+    outline: 2px solid var(--focus-ring);
     outline-offset: 3px;
     border-radius: 3px;
+}
+
+.source-progress {
+    flex: 0 0 auto;
+    margin-left: auto;
+    color: var(--accent-bright);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }
 
 .update-notice {
@@ -120,37 +138,34 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-top: 10px;
-    padding: 8px;
-    border-radius: 6px;
-    background: #263d30;
-    color: #b9dfc2;
+    margin: 4px 6px 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-bright);
     font-size: 12px;
 }
 
 .update-button {
-    color: #b9dfc2;
+    color: var(--accent-bright);
     font-weight: 600;
 }
 
-.source-actions .small-button.remove-confirm {
-    padding: 4px 8px;
-    border: 1px solid #a34f4f;
-    border-radius: 4px;
-    background: #593232;
-    color: #f0b0b0;
+/* Details under the header: URL, parent source, template count. */
+.source-content {
+    padding: 0 6px 6px;
 }
 
-.source-actions .small-button.remove-confirm:hover {
-    background: #704040;
-    color: #fff;
-    border-color: #c66b6b;
+.source-content > p,
+.source-error p {
+    margin: 0;
+    line-height: 1.5;
 }
 
 .source-url {
-    margin: 2px 0 4px;
+    margin: 0 0 2px;
     overflow: hidden;
-    color: #888;
+    color: var(--text-muted);
     font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -165,23 +180,12 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    margin: 2px 0;
 }
 
-.source-error .error {
-    margin: 4px 0;
-}
-
-.source-progress {
-    flex: 0 0 auto;
-    margin-left: auto;
-    color: var(--accent-text);
-    font-size: 11px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-}
-
-.empty-list {
-    margin: 8px 0 0;
+.template-list .empty-list {
+    margin: 0;
+    padding: 10px 8px;
 }
 
 /* Search and view selector above the sources */

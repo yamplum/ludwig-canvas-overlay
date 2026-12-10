@@ -1,11 +1,13 @@
-/* components/sources/ProgressSummary.svelte, TemplateRow.svelte */
+/* components/sources/ProgressSummary.svelte */
 
 .progress-summary {
     display: flex;
     flex-direction: column;
     gap: 6px;
     margin: 2px 0 14px;
-    padding: 0 2px;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--surface);
 }
 
 .progress-summary p {
@@ -24,34 +26,32 @@
 }
 
 .progress-heading span {
-    color: #d5f0da;
+    color: var(--accent-bright);
     font-size: 13px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
 }
 
-.progress-summary progress,
-.template-details progress {
+.progress-summary progress {
     width: 100%;
-    height: 6px;
+    height: 4px;
     border: 0;
-    border-radius: 3px;
-    background: #333;
+    border-radius: 2px;
+    background: var(--tint-hover);
     appearance: none;
     overflow: hidden;
 }
 
-.progress-summary progress::-webkit-progress-bar,
-.template-details progress::-webkit-progress-bar {
-    background: #333;
+.progress-summary progress::-webkit-progress-bar {
+    background: var(--tint-hover);
 }
 
-.progress-summary progress::-webkit-progress-value,
-.template-details progress::-webkit-progress-value {
-    background: var(--accent-text);
+.progress-summary progress::-webkit-progress-value {
+    border-radius: 2px;
+    background: linear-gradient(90deg, #4fb87a, #8ff0b2);
 }
 
-.progress-summary progress::-moz-progress-bar,
-.template-details progress::-moz-progress-bar {
-    background: var(--accent-text);
+.progress-summary progress::-moz-progress-bar {
+    border-radius: 2px;
+    background: linear-gradient(90deg, #4fb87a, #8ff0b2);
 }

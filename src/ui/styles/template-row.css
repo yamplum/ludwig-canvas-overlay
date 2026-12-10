@@ -1,33 +1,59 @@
 /* components/sources/TemplateRow.svelte, TemplateThumbnail.svelte */
 
+/* A source's templates sit in a darker well below its details. */
 .template-list {
-    margin-top: 8px;
-    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    margin: 10px -2px 0;
+    padding: 2px 4px;
+    border-radius: var(--radius);
+    background: var(--well);
 }
 
-.template-item {
-    border-bottom: 1px solid var(--border);
+.template-list:empty {
+    display: none;
 }
 
 .template-row {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 4px;
-    border-left: 3px solid transparent;
+    padding-right: 4px;
+    border-radius: 7px;
+}
+
+/* Hairline between rows, starting after the thumbnail. Hidden around a
+   highlighted row so the highlight isn't cut. */
+.template-item + .template-item .template-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 56px;
+    right: 8px;
+    border-top: 1px solid var(--hairline);
+}
+
+.template-row:hover::before,
+.template-row.selected::before,
+.template-row.pinned::before,
+.template-item:has(.template-row:hover, .template-row.selected, .template-row.pinned)
+    + .template-item .template-row::before {
+    opacity: 0;
 }
 
 .template-row:hover {
-    background: #262626;
+    background: var(--tint-hover);
 }
 
-/* The clickable part: thumbnail and details. Clicking pins the outline. */
+/* The clickable part: thumbnail and details. Clicking goes to the template. */
 .template-main {
     display: flex;
     flex: 1;
     min-width: 0;
     align-items: center;
     gap: 10px;
-    padding: 6px 0 6px 5px;
+    padding: 8px 4px 8px 6px;
     border: 0;
     background: transparent;
     color: inherit;
@@ -37,9 +63,9 @@
 }
 
 .template-main:focus-visible {
-    outline: 2px solid #83b995;
+    outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
-    border-radius: 4px;
+    border-radius: 7px;
 }
 
 .template-preview {
@@ -48,8 +74,8 @@
     height: 40px;
     object-fit: contain;
     image-rendering: pixelated;
-    background: var(--surface);
-    border-radius: 4px;
+    background: var(--tint-hover);
+    border-radius: 7px;
 }
 
 .template-preview-empty {
@@ -79,14 +105,16 @@
 .template-title strong {
     overflow: hidden;
     font-size: 13px;
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .template-left {
     flex: 0 0 auto;
-    color: #e0b878;
+    color: var(--warning);
     font-size: 11px;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 
@@ -94,31 +122,28 @@
     color: var(--accent-text);
 }
 
-.template-details progress {
-    width: 100%;
-    height: 3px;
-    margin-top: 2px;
-}
-
 .muted {
-    color: #888;
+    color: var(--text-muted);
     font-size: 11px;
 }
 
 .template-item .template-animation-info {
     width: auto;
-    margin: 0 8px 8px 58px;
+    margin: 0 8px 8px 56px;
 }
 
+/* Template under the palette's colour highlight. */
 .template-row.selected {
-    background: #263d30;
-    border-left-color: #75ad83;
+    background: #7ee0a314;
+    box-shadow: inset 0 0 0 1px #3f7a5980;
 }
 
 .template-row.selected .template-details strong {
-    color: #d5f0da;
+    color: var(--accent-bright);
 }
 
+/* Template outlined on the board. */
 .template-row.pinned {
-    border-left-color: #fff;
+    background: var(--tint-hover);
+    box-shadow: inset 0 0 0 1px #ffffff40;
 }

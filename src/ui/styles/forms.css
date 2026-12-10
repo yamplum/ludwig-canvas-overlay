@@ -12,12 +12,24 @@
 .template-toolbar input {
     width: 100%;
     min-width: 0;
-    padding: 10px;
-    border: 1px solid #444;
-    border-radius: 6px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
     background: var(--surface);
-    color: white;
+    color: var(--text);
     font-size: 12px;
+}
+
+.source-form input::placeholder,
+.template-toolbar input::placeholder {
+    color: var(--text-subtle);
+}
+
+.source-form input:focus,
+.template-toolbar input:focus {
+    outline: none;
+    border-color: var(--accent-border);
+    box-shadow: 0 0 0 3px #7ee0a320;
 }
 
 .form-actions {
@@ -37,9 +49,11 @@
 
 .form-actions .action {
     width: auto;
-    background: var(--accent);
+    border-style: solid;
     border-color: var(--accent-border);
-    color: var(--accent-text);
+    background: var(--accent);
+    color: var(--accent-bright);
+    font-weight: 600;
 }
 
 .form-actions .action:hover {
