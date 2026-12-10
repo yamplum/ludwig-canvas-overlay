@@ -24,6 +24,7 @@ import {
 } from "./draw";
 import { PaletteHighlight } from "./paletteHighlight";
 import { RefreshSnapshot } from "./refreshSnapshot";
+import { BoardFrame } from "./boardFrame";
 import { TemplateOutline } from "./templateOutline";
 import { templateBounds } from "./templateBounds";
 import { navigateTo } from "./navigate";
@@ -53,15 +54,18 @@ const OVERLAY_SCALE = 9;
  *
  * DOM layout it expects (the site's):
  *
- *     boardParent            <- overlay + snapshot canvases are added here
+ *     boardParent
  *       wrapper              <- hidden while the board is loading
  *         canvas (source)    <- 16x9 placeholder size until the board loads
  *       img                  <- PNG of the board, shown only while loading
+ *       frame (ours)         <- laid out like wrapper; holds a copy of img,
+ *                               the snapshot, the overlay and the outline
  */
 export class TemplateRenderer {
     private overlay: HTMLCanvasElement;
     private context: CanvasRenderingContext2D;
     private boardParent: HTMLElement;
+    private frame: BoardFrame;
     private previousBoardParentPosition: string | undefined;
 
     private snapshot: RefreshSnapshot;
@@ -105,20 +109,22 @@ export class TemplateRenderer {
         this.boardParent = boardParent;
         this.makeBoardParentPositioned();
 
-        this.snapshot = new RefreshSnapshot(boardParent, source);
+        this.frame = new BoardFrame(boardParent);
+        this.snapshot = new RefreshSnapshot(this.frame, source);
 
         this.overlay = createOverlayCanvas();
         const context = this.overlay.getContext("2d");
 
         if (!context) {
             this.snapshot.destroy();
+            this.frame.destroy();
             this.highlight.destroy();
             throw new Error("Could not create overlay canvas context");
         }
 
         this.context = context;
-        boardParent.appendChild(this.overlay);
-        this.outline = new TemplateOutline(boardParent, () => this.board);
+        this.frame.add(this.overlay);
+        this.outline = new TemplateOutline(this.frame.element, () => this.board);
 
         this.observer = new MutationObserver(this.handleMutations);
         this.observer.observe(source, {
@@ -133,6 +139,7 @@ export class TemplateRenderer {
 
         const boardImage = this.getBoardImage();
         if (boardImage) this.watchBoardImage(boardImage);
+        this.frame.syncImage(boardImage);
 
         this.removeClickListeners = onClickWithoutDrag(source, {
             onClick: this.handleClick,
@@ -205,7 +212,7 @@ export class TemplateRenderer {
 
         await navigateTo({
             panZoom,
-            boardParent: this.boardParent,
+            frame: this.frame.element,
             board: this.board,
             bounds,
             obscuredRight,
@@ -238,6 +245,7 @@ export class TemplateRenderer {
         this.zoomObserver.disconnect();
         this.outline.destroy();
         this.overlay.remove();
+        this.frame.destroy();
 
         if (this.previousBoardParentPosition !== undefined) {
             this.boardParent.style.position = this.previousBoardParentPosition;
@@ -483,6 +491,7 @@ export class TemplateRenderer {
             }
         }
 
+        this.frame.syncImage(this.getBoardImage());
         if (this.syncDimensions()) void this.render();
     };
 
@@ -502,7 +511,9 @@ export class TemplateRenderer {
     }
 
     private handleBoardImageLoad = (): void => {
-        if (this.syncDimensions()) void this.render();
+        const changed = this.syncDimensions();
+        this.frame.syncImage(this.getBoardImage());
+        if (changed) void this.render();
     };
 
     /**
@@ -541,6 +552,7 @@ export class TemplateRenderer {
         }
 
         this.board = { width, height };
+        this.frame.setSize(this.board);
         this.resizeOverlay(overlayWidth, overlayHeight);
 
         return true;
@@ -605,18 +617,7 @@ function paintOptions(options: RenderOptions): PaintOptions {
 function createOverlayCanvas(): HTMLCanvasElement {
     const canvas = document.createElement("canvas");
     canvas.className = "ludwig-template-overlay";
-
-    Object.assign(canvas.style, {
-        position: "absolute",
-        inset: "0",
-        width: "100%",
-        height: "100%",
-        objectFit: "contain",
-        objectPosition: "center",
-        pointerEvents: "none",
-        imageRendering: "pixelated",
-        zIndex: "2147483646",
-    });
+    canvas.style.imageRendering = "pixelated";
 
     return canvas;
 }

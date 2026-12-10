@@ -12,8 +12,8 @@ const SETTLE_FRAMES = 12;
 
 export interface NavigationTarget {
     panZoom: SitePanZoom;
-    /** The element the board is drawn in. */
-    boardParent: HTMLElement;
+    /** An element laid out exactly over the board. */
+    frame: HTMLElement;
     board: Size;
     /** The area to show, in board pixels. */
     bounds: Bounds;
@@ -95,7 +95,7 @@ function isSettled(
 }
 
 function templateRect(target: NavigationTarget): Bounds | undefined {
-    return boardToClient(target.boardParent, target.board, target.bounds);
+    return boardToClient(target.frame, target.board, target.bounds);
 }
 
 function centre(rect: Bounds): { x: number; y: number } {

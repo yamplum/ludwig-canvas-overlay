@@ -1,4 +1,5 @@
 import { isBoardHidden, isPlaceholderBoardSize } from "../site/dom";
+import type { BoardFrame } from "./boardFrame";
 
 /**
  * "Prevent canvas flashing": while the site reloads the board it hides the
@@ -15,11 +16,11 @@ export class RefreshSnapshot {
     #hasFrame = false;
 
     constructor(
-        parent: HTMLElement,
+        frame: BoardFrame,
         private readonly source: HTMLCanvasElement,
     ) {
         this.#wasLoading = this.#isLoading();
-        parent.appendChild(this.#canvas);
+        frame.add(this.#canvas);
     }
 
     /** Call whenever the board may have been hidden or shown again. */
@@ -70,15 +71,7 @@ function createSnapshotCanvas(): HTMLCanvasElement {
     canvas.className = "ludwig-refresh-snapshot";
 
     Object.assign(canvas.style, {
-        position: "absolute",
-        inset: "0",
-        width: "100%",
-        height: "100%",
-        objectFit: "contain",
-        objectPosition: "center",
-        pointerEvents: "none",
         imageRendering: "pixelated",
-        zIndex: "2147483645",
         display: "none",
     });
 
