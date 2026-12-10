@@ -23,12 +23,13 @@ export default defineConfig({
                 updateURL:
                     "https://github.com/yamplum/ludwig-canvas-overlay/releases/latest/download/ludwig-overlay.user.js",
 
-                match: ["https://fast.ludwig.gg/place"],
+                // Trailing * so that /place?charity=... links also match.
+                match: ["https://fast.ludwig.gg/place*"],
 
                 grant: [
-                    "GM.getValue",
-                    "GM.setValue",
-                    "GM.xmlHttpRequest",
+                    "GM_getValue",
+                    "GM_setValue",
+                    "GM_xmlhttpRequest",
                     "GM_notification",
                 ],
 

@@ -1,32 +1,66 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { GM_getValue, GM_setValue, GM_notification } from "$";
+	import { GM_notification } from "$";
 	import type {
 		TemplateSet,
 		StoredTemplateSource,
 		Template,
 	} from "../templates/types";
-	import { getSources, saveSources } from "../templates/storage";
+	import { getSources, saveSources } from "../templates/storage.svelte";
 	import { fetchTemplateSetSnapshot } from "../templates/parser";
 	import { CanvasOverlayController } from "../templates/controller";
+	import {
+		getAnimation,
+		getEarliestFrameChange,
+		getFrameIndex,
+		getNextFrameTimestamp,
+		setTimeoutAt,
+	} from "../templates/animation";
+	import { Persisted, oneOf } from "./persisted.svelte";
+	import VisibilityButton from "./VisibilityButton.svelte";
 
 	const UPDATE_CHECK_INTERVAL = 5 * 60 * 1000;
-
-	const PANEL_OPEN_KEY = "panelOpen";
-	const COLLAPSED_SOURCES_KEY = "collapsedSources";
-	const NOTIFICATION_SOUND_URL_KEY = "pixelReadySoundUrl";
-	const NOTIFICATIONS_ENABLED_KEY = "notificationsEnabled";
-	const SOUND_ENABLED_KEY = "notificationSoundEnabled";
-	const FOCUS_MODE_KEY = "focusModeEnabled";
-	const TEMPLATE_DISPLAY_MODE_KEY = "templateDisplayMode";
-	const FOCUS_DIM_MODE_KEY = "focusDimMode";
-	const KEEP_CANVAS_VISIBLE_DURING_REFRESH_KEY =
-		"keepCanvasVisibleDuringRefresh";
 
 	const DEFAULT_NOTIFICATION_SOUND_URL =
 		"https://pxls.daavko.moe/sounds/wan-wan.mp3";
 
-	const MAX_TIMEOUT = 2_147_000_000;
+	// The site's board canvas, and the box that shows "Free pixel ready!".
+	// Both are tied to the site's current markup and may need updating if
+	// the site changes.
+	const BOARD_CANVAS_SELECTOR = "canvas.block.size-full";
+	const PIXEL_STATUS_SELECTOR =
+		"div.flex.min-h-7.flex-col.items-center.gap-1.whitespace-nowrap.pt-2.font-poppins.text-sm.font-bold.tabular-nums.text-white";
+
+	// Persisted settings. Assigning `.value` saves the setting.
+	const panelOpen = new Persisted("panelOpen", false);
+	const collapsedSources = new Persisted<Record<string, boolean>>(
+		"collapsedSources",
+		{},
+		(value): value is Record<string, boolean> =>
+			typeof value === "object" && value !== null,
+	);
+	const focusMode = new Persisted("focusModeEnabled", false);
+	const templateDisplayMode = new Persisted(
+		"templateDisplayMode",
+		"half",
+		oneOf("off", "half", "full"),
+	);
+	const focusDimMode = new Persisted(
+		"focusDimMode",
+		"partial",
+		oneOf("partial", "full"),
+	);
+	const keepCanvasVisibleDuringRefresh = new Persisted(
+		"keepCanvasVisibleDuringRefresh",
+		false,
+	);
+	const notificationsEnabled = new Persisted("notificationsEnabled", true);
+	const soundEnabled = new Persisted("notificationSoundEnabled", true);
+	const notificationSoundUrl = new Persisted(
+		"pixelReadySoundUrl",
+		DEFAULT_NOTIFICATION_SOUND_URL,
+		(value): value is string => typeof value === "string" && value !== "",
+	);
 
 	interface AnimatedTemplate {
 		key: string;
@@ -45,18 +79,14 @@
 
 	interface TemplateAnimationInfo {
 		frameCount: number;
-		frameWidth?: number;
 		frameIndex: number;
 		timingAvailable: boolean;
 		nextFrameIn?: number;
 	}
 
-	let open = $state(false);
-
 	let sources = $state<StoredTemplateSource[]>([]);
 	let errors = $state<Record<string, string>>({});
 	let checking = $state<Record<string, boolean>>({});
-	let collapsedSources = $state<Record<string, boolean>>({});
 	let confirmingSourceRemoval = $state<string | undefined>(undefined);
 
 	let addingSource = $state(false);
@@ -66,10 +96,6 @@
 	let allTemplatesVisible = $state(true);
 	let sourceVisibility = $state<Record<string, boolean>>({});
 	let templateVisibility = $state<Record<string, boolean>>({});
-	let focusMode = $state(false);
-	let templateDisplayMode = $state<"off" | "half" | "full">("half");
-	let focusDimMode = $state<"partial" | "full">("partial");
-	let keepCanvasVisibleDuringRefresh = $state(false);
 	let templateCoverage = $state<TemplateCoverage>({
 		coveredPixels: 0,
 		totalPixels: 0,
@@ -78,10 +104,7 @@
 	let controller = $state<CanvasOverlayController | undefined>(undefined);
 	let selectedTemplate = $state<Template | undefined>(undefined);
 
-	let notificationsEnabled = $state(true);
-	let soundEnabled = $state(true);
-	let notificationSoundUrl = $state(DEFAULT_NOTIFICATION_SOUND_URL);
-	let soundUrlInput = $state(DEFAULT_NOTIFICATION_SOUND_URL);
+	let soundUrlInput = $state(notificationSoundUrl.value);
 	let soundError = $state("");
 	let addingSoundUrl = $state(false);
 	let playingSound = $state(false);
@@ -91,52 +114,15 @@
 	let frameNotificationTimer: number | undefined;
 	let lastObservedFrames = new Map<string, ObservedFrame>();
 
-	function setPanelOpen(value: boolean) {
-		open = value;
-		void GM_setValue(PANEL_OPEN_KEY, value);
-	}
-
-	function setFocusMode(value: boolean) {
-		focusMode = value;
-		void GM_setValue(FOCUS_MODE_KEY, value);
-	}
-
-	function setTemplateDisplayMode(value: "off" | "half" | "full") {
-		templateDisplayMode = value;
-		void GM_setValue(TEMPLATE_DISPLAY_MODE_KEY, value);
-	}
-
-	function setFocusDimMode(value: "partial" | "full") {
-		focusDimMode = value;
-		void GM_setValue(FOCUS_DIM_MODE_KEY, value);
-	}
-
-	function setKeepCanvasVisibleDuringRefresh(value: boolean) {
-		keepCanvasVisibleDuringRefresh = value;
-		void GM_setValue(KEEP_CANVAS_VISIBLE_DURING_REFRESH_KEY, value);
-	}
-
-	function setNotificationsEnabled(value: boolean) {
-		notificationsEnabled = value;
-		void GM_setValue(NOTIFICATIONS_ENABLED_KEY, value);
-	}
-
-	function setSoundEnabled(value: boolean) {
-		soundEnabled = value;
-		void GM_setValue(SOUND_ENABLED_KEY, value);
-	}
-
 	function toggleSourceCollapsed(sourceId: string) {
-		collapsedSources = {
-			...collapsedSources,
-			[sourceId]: !collapsedSources[sourceId],
+		collapsedSources.value = {
+			...collapsedSources.value,
+			[sourceId]: !collapsedSources.value[sourceId],
 		};
-
-		void GM_setValue(COLLAPSED_SOURCES_KEY, collapsedSources);
 	}
 
 	function isSourceCollapsed(sourceId: string): boolean {
-		return collapsedSources[sourceId] === true;
+		return collapsedSources.value[sourceId] === true;
 	}
 
 	function templateKey(sourceId: string, index: number): string {
@@ -191,7 +177,7 @@
 		sources = sources.map((source) =>
 			source.id === updated.id ? updated : source,
 		);
-		void saveSources(sources);
+		saveSources(sources);
 	}
 
 	function setError(url: string, message?: string) {
@@ -214,99 +200,24 @@
 		}
 	}
 
-	function getFrameCount(template: Template): number | undefined {
-		return Number.isInteger(template.frameCount) &&
-			template.frameCount !== undefined &&
-			template.frameCount > 1
-			? template.frameCount
-			: undefined;
-	}
-
-	function getCurrentFrameIndex(
-		template: Template,
-		nowSeconds: number,
-	): number {
-		const frameCount = getFrameCount(template);
-		const secondsPerFrame = template.secondsPerFrame;
-		const startTimestamp = template.startTimestamp;
-
-		if (
-			frameCount === undefined ||
-			typeof template.frameWidth !== "number" ||
-			!Number.isFinite(template.frameWidth) ||
-			template.frameWidth <= 0 ||
-			typeof secondsPerFrame !== "number" ||
-			!Number.isFinite(secondsPerFrame) ||
-			secondsPerFrame <= 0 ||
-			typeof startTimestamp !== "number" ||
-			!Number.isFinite(startTimestamp)
-		) {
-			return 0;
-		}
-
-		if (nowSeconds < startTimestamp) return 0;
-
-		const elapsedFrames = Math.floor(
-			(nowSeconds - startTimestamp) / secondsPerFrame,
-		);
-
-		// Animations are one-shot: the final frame persists indefinitely.
-		return Math.min(frameCount - 1, Math.max(0, elapsedFrames));
-	}
-
 	function getTemplateAnimationInfo(
 		template: Template,
 		nowMilliseconds: number,
 	): TemplateAnimationInfo | undefined {
-		const frameCount = getFrameCount(template);
-		if (frameCount === undefined) return undefined;
-
-		const frameWidth =
-			typeof template.frameWidth === "number" &&
-			Number.isFinite(template.frameWidth) &&
-			template.frameWidth > 0
-				? template.frameWidth
-				: undefined;
-
-		const secondsPerFrame = template.secondsPerFrame;
-		const startTimestamp = template.startTimestamp;
-		const hasTiming =
-			typeof secondsPerFrame === "number" &&
-			Number.isFinite(secondsPerFrame) &&
-			secondsPerFrame > 0 &&
-			typeof startTimestamp === "number" &&
-			Number.isFinite(startTimestamp);
+		const animation = getAnimation(template);
+		if (!animation) return undefined;
 
 		const nowSeconds = nowMilliseconds / 1000;
-		const frameIndex = getCurrentFrameIndex(template, nowSeconds);
-
-		if (!hasTiming || frameWidth === undefined) {
-			return {
-				frameCount,
-				frameWidth,
-				frameIndex,
-				timingAvailable: false,
-			};
-		}
-
-		if (frameIndex >= frameCount - 1) {
-			return {
-				frameCount,
-				frameWidth,
-				frameIndex,
-				timingAvailable: true,
-			};
-		}
-
-		const nextBoundary =
-			startTimestamp! + (frameIndex + 1) * secondsPerFrame!;
+		const nextFrame = getNextFrameTimestamp(template, nowSeconds);
 
 		return {
-			frameCount,
-			frameWidth,
-			frameIndex,
-			timingAvailable: true,
-			nextFrameIn: Math.max(0, nextBoundary - nowSeconds),
+			frameCount: animation.frameCount,
+			frameIndex: getFrameIndex(template, nowSeconds),
+			timingAvailable:
+				animation.timing !== undefined &&
+				animation.frameWidth !== undefined,
+			nextFrameIn:
+				nextFrame === undefined ? undefined : nextFrame - nowSeconds,
 		};
 	}
 
@@ -332,34 +243,6 @@
 		].join(":");
 	}
 
-	function getNextFrameTimestamp(
-		template: Template,
-		nowSeconds: number,
-	): number | undefined {
-		const frameCount = getFrameCount(template);
-		const secondsPerFrame = template.secondsPerFrame;
-		const startTimestamp = template.startTimestamp;
-
-		if (
-			frameCount === undefined ||
-			typeof template.frameWidth !== "number" ||
-			!Number.isFinite(template.frameWidth) ||
-			template.frameWidth <= 0 ||
-			typeof secondsPerFrame !== "number" ||
-			!Number.isFinite(secondsPerFrame) ||
-			secondsPerFrame <= 0 ||
-			typeof startTimestamp !== "number" ||
-			!Number.isFinite(startTimestamp)
-		) {
-			return undefined;
-		}
-
-		const currentFrame = getCurrentFrameIndex(template, nowSeconds);
-		if (currentFrame >= frameCount - 1) return undefined;
-
-		return startTimestamp + (currentFrame + 1) * secondsPerFrame;
-	}
-
 	function clearFrameNotificationTimer() {
 		if (frameNotificationTimer !== undefined) {
 			window.clearTimeout(frameNotificationTimer);
@@ -367,81 +250,54 @@
 		}
 	}
 
-	function scheduleFrameNotifications(templates: AnimatedTemplate[]) {
+	/**
+	 * Records the current frame of each animated template and notifies about
+	 * frames that advanced since the last check (only when `notify` is set:
+	 * a re-render alone must not swallow a pending frame change). Then
+	 * schedules itself for the next frame change.
+	 */
+	function observeFrames(templates: AnimatedTemplate[], notify: boolean) {
 		clearFrameNotificationTimer();
 
 		const nowSeconds = Date.now() / 1000;
 		const activeKeys = new Set<string>();
-		let nextBoundary = Number.POSITIVE_INFINITY;
 
-		for (const item of templates) {
-			activeKeys.add(item.key);
-			const signature = getAnimationSignature(item.template);
-			const previous = lastObservedFrames.get(item.key);
+		for (const { key, template } of templates) {
+			activeKeys.add(key);
 
-			if (!previous || previous.signature !== signature) {
-				lastObservedFrames.set(item.key, {
-					signature,
-					frame: getCurrentFrameIndex(item.template, nowSeconds),
-				});
+			const signature = getAnimationSignature(template);
+			const frame = getFrameIndex(template, nowSeconds);
+			const previous = lastObservedFrames.get(key);
+			const sameAnimation = previous?.signature === signature;
+
+			if (sameAnimation && !notify) continue;
+
+			if (sameAnimation && frame > previous.frame) {
+				notifyFrameChanged(template, frame);
 			}
 
-			const boundary = getNextFrameTimestamp(item.template, nowSeconds);
-			if (boundary !== undefined && boundary > nowSeconds) {
-				nextBoundary = Math.min(nextBoundary, boundary);
-			}
+			lastObservedFrames.set(key, { signature, frame });
 		}
 
 		for (const key of lastObservedFrames.keys()) {
 			if (!activeKeys.has(key)) lastObservedFrames.delete(key);
 		}
 
-		if (!Number.isFinite(nextBoundary)) return;
-
-		const delay = Math.max(0, (nextBoundary - nowSeconds) * 1000);
-		frameNotificationTimer = window.setTimeout(
-			() => {
-				frameNotificationTimer = undefined;
-				checkFrameChanges(templates);
-			},
-			Math.min(delay + 25, MAX_TIMEOUT),
+		const next = getEarliestFrameChange(
+			templates.map((item) => item.template),
+			nowSeconds,
 		);
-	}
 
-	function checkFrameChanges(templates: AnimatedTemplate[]) {
-		const nowSeconds = Date.now() / 1000;
-
-		for (const item of templates) {
-			const signature = getAnimationSignature(item.template);
-			const currentFrame = getCurrentFrameIndex(
-				item.template,
-				nowSeconds,
+		if (next !== undefined) {
+			frameNotificationTimer = setTimeoutAt(
+				() => {
+					frameNotificationTimer = undefined;
+					observeFrames(templates, true);
+				},
+				next,
+				25,
 			);
-			const previous = lastObservedFrames.get(item.key);
-
-			if (!previous || previous.signature !== signature) {
-				lastObservedFrames.set(item.key, {
-					signature,
-					frame: currentFrame,
-				});
-				continue;
-			}
-
-			if (currentFrame > previous.frame) {
-				lastObservedFrames.set(item.key, {
-					signature,
-					frame: currentFrame,
-				});
-				notifyFrameChanged(item.template, currentFrame);
-			} else if (currentFrame < previous.frame) {
-				lastObservedFrames.set(item.key, {
-					signature,
-					frame: currentFrame,
-				});
-			}
 		}
-
-		scheduleFrameNotifications(templates);
 	}
 
 	async function discoverWhitelistedSources(
@@ -473,7 +329,7 @@
 		if (additions.length === 0) return;
 
 		sources = [...sources, ...additions];
-		await saveSources(sources);
+		saveSources(sources);
 
 		for (const source of additions) {
 			void loadSource(source, false, forceRefresh);
@@ -596,7 +452,7 @@
 		};
 
 		sources = [...sources, source];
-		await saveSources(sources);
+		saveSources(sources);
 
 		templateUrl = "";
 		sourceUrlError = "";
@@ -615,20 +471,19 @@
 		confirmingSourceRemoval = undefined;
 	}
 
-	async function removeSource(source: StoredTemplateSource) {
+	function removeSource(source: StoredTemplateSource) {
 		if (confirmingSourceRemoval !== source.id) {
 			confirmingSourceRemoval = source.id;
 			return;
 		}
 
 		sources = sources.filter((item) => item.id !== source.id);
-		await saveSources(sources);
+		saveSources(sources);
 		setError(source.url);
 
-		const next = { ...collapsedSources };
-		delete next[source.id];
-		collapsedSources = next;
-		void GM_setValue(COLLAPSED_SOURCES_KEY, next);
+		const { [source.id]: _, ...remainingCollapsed } =
+			collapsedSources.value;
+		collapsedSources.value = remainingCollapsed;
 
 		const nextVisibility = { ...sourceVisibility };
 		delete nextVisibility[source.id];
@@ -638,18 +493,18 @@
 	}
 
 	function beginSoundUrlEdit() {
-		soundUrlInput = notificationSoundUrl;
+		soundUrlInput = notificationSoundUrl.value;
 		soundError = "";
 		addingSoundUrl = true;
 	}
 
 	function cancelSoundUrlEdit() {
-		soundUrlInput = notificationSoundUrl;
+		soundUrlInput = notificationSoundUrl.value;
 		soundError = "";
 		addingSoundUrl = false;
 	}
 
-	async function saveNotificationSoundUrl() {
+	function saveNotificationSoundUrl() {
 		const normalizedUrl = normalizeHttpUrl(soundUrlInput.trim());
 
 		if (!normalizedUrl) {
@@ -658,25 +513,19 @@
 		}
 
 		soundError = "";
-		notificationSoundUrl = normalizedUrl;
+		notificationSoundUrl.value = normalizedUrl;
 		soundUrlInput = normalizedUrl;
-
-		await GM_setValue(NOTIFICATION_SOUND_URL_KEY, normalizedUrl);
 		addingSoundUrl = false;
 	}
 
 	async function playNotificationSound() {
-		if (
-			!notificationsEnabled ||
-			!soundEnabled ||
-			!notificationSoundUrl ||
-			playingSound
-		)
+		if (!notificationsEnabled.value || !soundEnabled.value || playingSound) {
 			return;
+		}
 
 		playingSound = true;
 
-		const audio = new Audio(notificationSoundUrl);
+		const audio = new Audio(notificationSoundUrl.value);
 
 		try {
 			await new Promise<void>((resolve, reject) => {
@@ -703,7 +552,7 @@
 	}
 
 	function sendNotification(title: string, text: string) {
-		if (!notificationsEnabled) return;
+		if (!notificationsEnabled.value) return;
 
 		GM_notification({
 			title,
@@ -711,13 +560,9 @@
 			timeout: 10000,
 		});
 
-		if (soundEnabled) {
+		if (soundEnabled.value) {
 			void playNotificationSound();
 		}
-	}
-
-	function sendTestNotification() {
-		sendNotification("Ludwig Canvas", "Your pixel is ready!");
 	}
 
 	function notifyPixelReady() {
@@ -725,7 +570,7 @@
 	}
 
 	function notifyFrameChanged(template: Template, frameIndex: number) {
-		const frameCount = getFrameCount(template);
+		const frameCount = getAnimation(template)?.frameCount;
 		if (!frameCount) return;
 
 		sendNotification(
@@ -736,7 +581,7 @@
 
 	function readPixelReady(): boolean | undefined {
 		const container = document.querySelector<HTMLElement>(
-			"div.flex.min-h-7.flex-col.items-center.gap-1.whitespace-nowrap.pt-2.font-poppins.text-sm.font-bold.tabular-nums.text-white",
+			PIXEL_STATUS_SELECTOR,
 		);
 
 		if (!container) return undefined;
@@ -833,56 +678,6 @@
 	}
 
 	onMount(() => {
-		let cancelled = false;
-
-		open = GM_getValue<boolean>(PANEL_OPEN_KEY, false);
-		focusMode = GM_getValue<boolean>(FOCUS_MODE_KEY, false);
-		const savedTemplateDisplayMode = GM_getValue<string>(
-			TEMPLATE_DISPLAY_MODE_KEY,
-			"half",
-		);
-		templateDisplayMode =
-			savedTemplateDisplayMode === "off" ||
-			savedTemplateDisplayMode === "full"
-				? savedTemplateDisplayMode
-				: "half";
-		const savedFocusDimMode = GM_getValue<string>(
-			FOCUS_DIM_MODE_KEY,
-			"partial",
-		);
-		focusDimMode = savedFocusDimMode === "full" ? "full" : "partial";
-		keepCanvasVisibleDuringRefresh = GM_getValue<boolean>(
-			KEEP_CANVAS_VISIBLE_DURING_REFRESH_KEY,
-			false,
-		);
-
-		collapsedSources = GM_getValue<Record<string, boolean>>(
-			COLLAPSED_SOURCES_KEY,
-			{},
-		);
-
-		notificationsEnabled = GM_getValue<boolean>(
-			NOTIFICATIONS_ENABLED_KEY,
-			true,
-		);
-
-		soundEnabled = GM_getValue<boolean>(SOUND_ENABLED_KEY, true);
-
-		notificationSoundUrl = GM_getValue<string>(
-			NOTIFICATION_SOUND_URL_KEY,
-			DEFAULT_NOTIFICATION_SOUND_URL,
-		);
-
-		if (!notificationSoundUrl) {
-			notificationSoundUrl = DEFAULT_NOTIFICATION_SOUND_URL;
-			void GM_setValue(
-				NOTIFICATION_SOUND_URL_KEY,
-				DEFAULT_NOTIFICATION_SOUND_URL,
-			);
-		}
-
-		soundUrlInput = notificationSoundUrl;
-
 		const handleTemplateCoverage = (event: Event) => {
 			const detail = (event as CustomEvent<TemplateCoverage>).detail;
 			if (detail) templateCoverage = detail;
@@ -893,7 +688,7 @@
 		);
 
 		controller = new CanvasOverlayController(
-			"canvas.block.size-full",
+			BOARD_CANVAS_SELECTOR,
 			(template) => (selectedTemplate = template),
 		);
 
@@ -903,10 +698,9 @@
 			clockNow = Date.now();
 		}, 1000);
 
-		async function initialize() {
+		function initialize() {
 			try {
-				const storedSources = await getSources();
-				if (cancelled) return;
+				const storedSources = getSources();
 
 				// ?charity=<template URL> and #charity=<template URL> are
 				// alternative ways to add sources. Support repeated parameters
@@ -942,8 +736,7 @@
 				sources = initialSources;
 
 				if (querySources.length > 0) {
-					await saveSources(initialSources);
-					if (cancelled) return;
+					saveSources(initialSources);
 				}
 
 				for (const source of initialSources) {
@@ -959,7 +752,7 @@
 			}
 		}
 
-		void initialize();
+		initialize();
 
 		const interval = window.setInterval(() => {
 			for (const source of sources) {
@@ -972,7 +765,6 @@
 		}, UPDATE_CHECK_INTERVAL);
 
 		return () => {
-			cancelled = true;
 			window.removeEventListener(
 				"ludwig-template-coverage",
 				handleTemplateCoverage,
@@ -990,40 +782,40 @@
 	});
 
 	$effect(() => {
-		const templates = getAllTemplates();
-
-		console.log("[Ludwig] App sending templates:", templates.length);
-
-		controller?.setTemplates(templates);
+		controller?.setTemplates(getAllTemplates());
 	});
 
 	$effect(() => {
 		controller?.setOptions({
-			focusMode,
-			templateDisplayMode,
-			focusDimMode,
-			keepCanvasVisibleDuringRefresh,
+			focusMode: focusMode.value,
+			templateDisplayMode: templateDisplayMode.value,
+			focusDimMode: focusDimMode.value,
+			keepCanvasVisibleDuringRefresh: keepCanvasVisibleDuringRefresh.value,
 		});
 	});
 
 	$effect(() => {
-		const animatedTemplates = getAnimatedTemplates();
-		scheduleFrameNotifications(animatedTemplates);
+		observeFrames(getAnimatedTemplates(), false);
 	});
 </script>
 
 <button
 	class="toggle"
-	class:active={open}
-	onclick={() => setPanelOpen(!open)}
-	aria-label={open ? "Close panel" : "Open panel"}
-	aria-expanded={open}
+	class:active={panelOpen.value}
+	onclick={() => (panelOpen.value = !panelOpen.value)}
+	aria-label={panelOpen.value ? "Close panel" : "Open panel"}
+	aria-expanded={panelOpen.value}
 	aria-controls="panel"
 >
-	{#if open}✕{:else}☰{/if}
+	{#if panelOpen.value}✕{:else}☰{/if}
 </button>
 
-<aside id="panel" class:open aria-hidden={!open} inert={!open}>
+<aside
+	id="panel"
+	class:open={panelOpen.value}
+	aria-hidden={!panelOpen.value}
+	inert={!panelOpen.value}
+>
 	<header>
 		<div>
 			<h1>Ludwig Canvas Overlay</h1>
@@ -1031,7 +823,7 @@
 
 		<button
 			class="close"
-			onclick={() => setPanelOpen(false)}
+			onclick={() => (panelOpen.value = false)}
 			aria-label="Close panel"
 		>
 			✕
@@ -1042,51 +834,11 @@
 		<section>
 			<div class="global-visibility-row">
 				<h2>Template sources</h2>
-				<button
-					type="button"
-					class="small-button visibility-button"
-					class:active={!allTemplatesVisible}
-					aria-pressed={allTemplatesVisible}
-					aria-label={allTemplatesVisible
-						? "Hide all templates"
-						: "Show all templates"}
-					title={allTemplatesVisible
-						? "Hide all templates"
-						: "Show all templates"}
+				<VisibilityButton
+					visible={allTemplatesVisible}
+					label="all templates"
 					onclick={toggleAllTemplatesVisibility}
-				>
-					<svg
-						viewBox="0 0 24 24"
-						aria-hidden="true"
-						focusable="false"
-						style="width: 1.1em; height: 1.1em; display: block;"
-					>
-						<path
-							d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.8"
-							stroke-linejoin="round"
-						/>
-						<circle
-							cx="12"
-							cy="12"
-							r="3"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.8"
-						/>
-						{#if !allTemplatesVisible}
-							<path
-								d="m4 4 16 16"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-							/>
-						{/if}
-					</svg>
-				</button>
+				/>
 			</div>
 
 			<div class="template-coverage">
@@ -1175,48 +927,12 @@
 						</button>
 
 						<div class="source-actions">
-							<button
-								type="button"
-								class="small-button visibility-button"
-								class:active={!isSourceVisible(source.id)}
-								aria-pressed={isSourceVisible(source.id)}
-								aria-label={`${isSourceVisible(source.id) ? "Hide" : "Show"} all templates in this source`}
-								title={`${isSourceVisible(source.id) ? "Hide" : "Show"} source templates`}
-								onclick={() =>
-									toggleSourceVisibility(source.id)}
-							>
-								<svg
-									viewBox="0 0 24 24"
-									aria-hidden="true"
-									focusable="false"
-									style="width: 1.1em; height: 1.1em; display: block;"
-								>
-									<path
-										d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										stroke-linejoin="round"
-									/>
-									<circle
-										cx="12"
-										cy="12"
-										r="3"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-									/>
-									{#if !isSourceVisible(source.id)}
-										<path
-											d="m4 4 16 16"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="2"
-											stroke-linecap="round"
-										/>
-									{/if}
-								</svg>
-							</button>
+							<VisibilityButton
+								visible={isSourceVisible(source.id)}
+								label="all templates in this source"
+								title="source templates"
+								onclick={() => toggleSourceVisibility(source.id)}
+							/>
 
 							{#if source.contentHash}
 								<button
@@ -1234,10 +950,8 @@
 								<button
 									type="button"
 									class="small-button remove-confirm"
-									onmouseenter={() =>
-										(confirmingSourceRemoval = source.id)}
 									onmouseleave={cancelRemoveSource}
-									onclick={() => void removeSource(source)}
+									onclick={() => removeSource(source)}
 									aria-label="Confirm source deletion"
 								>
 									Delete?
@@ -1246,7 +960,7 @@
 								<button
 									type="button"
 									class="small-button remove-button"
-									onclick={() => void removeSource(source)}
+									onclick={() => removeSource(source)}
 									aria-label="Remove source"
 									title="Remove source"
 								>
@@ -1393,50 +1107,13 @@
 												{/if}
 											</div>
 
-											<button
-												type="button"
-												class="small-button visibility-button"
-												class:active={!visible}
-												aria-pressed={visible}
-												aria-label={`${visible ? "Hide" : "Show"} ${template.name}`}
-												title={`${visible ? "Hide" : "Show"} template`}
+											<VisibilityButton
+												{visible}
+												label={template.name}
+												title="template"
 												onclick={() =>
-													toggleTemplateVisibility(
-														key,
-													)}
-											>
-												<svg
-													viewBox="0 0 24 24"
-													aria-hidden="true"
-													focusable="false"
-													style="width: 1.1em; height: 1.1em; display: block;"
-												>
-													<path
-														d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"
-														fill="none"
-														stroke="currentColor"
-														stroke-width="1.8"
-														stroke-linejoin="round"
-													/>
-													<circle
-														cx="12"
-														cy="12"
-														r="3"
-														fill="none"
-														stroke="currentColor"
-														stroke-width="1.8"
-													/>
-													{#if !visible}
-														<path
-															d="m4 4 16 16"
-															fill="none"
-															stroke="currentColor"
-															stroke-width="2"
-															stroke-linecap="round"
-														/>
-													{/if}
-												</svg>
-											</button>
+													toggleTemplateVisibility(key)}
+											/>
 										</div>
 									{/each}
 								</div>
@@ -1462,16 +1139,14 @@
 					</span>
 					<input
 						type="checkbox"
-						checked={focusMode}
-						onchange={(event) =>
-							setFocusMode(event.currentTarget.checked)}
+						bind:checked={focusMode.value}
 					/>
 				</label>
 
 				<div
 					class="setting-subgroup"
-					class:disabled={!focusMode}
-					aria-disabled={!focusMode}
+					class:disabled={!focusMode.value}
+					aria-disabled={!focusMode.value}
 				>
 					<label class="setting-toggle">
 						<span class="setting-label">
@@ -1482,13 +1157,8 @@
 							</span>
 						</span>
 						<select
-							value={focusDimMode}
-							disabled={!focusMode}
-							onchange={(event) =>
-								setFocusDimMode(
-									event.currentTarget.value as
-										"partial" | "full",
-								)}
+							bind:value={focusDimMode.value}
+							disabled={!focusMode.value}
 						>
 							<option value="partial">Partial dim</option>
 							<option value="full">Full dim</option>
@@ -1504,13 +1174,8 @@
 							</span>
 						</span>
 						<select
-							value={templateDisplayMode}
-							disabled={!focusMode}
-							onchange={(event) =>
-								setTemplateDisplayMode(
-									event.currentTarget.value as
-										"off" | "half" | "full",
-								)}
+							bind:value={templateDisplayMode.value}
+							disabled={!focusMode.value}
 						>
 							<option value="off">Off</option>
 							<option value="half">50%</option>
@@ -1535,27 +1200,23 @@
 					</span>
 					<input
 						type="checkbox"
-						checked={notificationsEnabled}
-						onchange={(event) =>
-							setNotificationsEnabled(
-								event.currentTarget.checked,
-							)}
+						bind:checked={notificationsEnabled.value}
 					/>
 				</label>
 
 				<button
 					type="button"
 					class="action"
-					onclick={sendTestNotification}
-					disabled={!notificationsEnabled}
+					onclick={notifyPixelReady}
+					disabled={!notificationsEnabled.value}
 				>
 					Test notification
 				</button>
 
 				<div
 					class="setting-subgroup"
-					class:disabled={!notificationsEnabled}
-					aria-disabled={!notificationsEnabled}
+					class:disabled={!notificationsEnabled.value}
+					aria-disabled={!notificationsEnabled.value}
 				>
 					<div class="sound-setting">
 						<label class="setting-toggle">
@@ -1568,20 +1229,16 @@
 							</span>
 							<input
 								type="checkbox"
-								checked={soundEnabled}
-								disabled={!notificationsEnabled}
-								onchange={(event) =>
-									setSoundEnabled(
-										event.currentTarget.checked,
-									)}
+								bind:checked={soundEnabled.value}
+								disabled={!notificationsEnabled.value}
 							/>
 						</label>
 
 						<div
 							class="sound-configured"
-							class:disabled={!soundEnabled}
-							aria-disabled={!soundEnabled ||
-								!notificationsEnabled}
+							class:disabled={!soundEnabled.value}
+							aria-disabled={!soundEnabled.value ||
+								!notificationsEnabled.value}
 						>
 							{#if addingSoundUrl}
 								<form
@@ -1589,10 +1246,10 @@
 									onsubmit={(event) => {
 										event.preventDefault();
 										if (
-											notificationsEnabled &&
-											soundEnabled
+											notificationsEnabled.value &&
+											soundEnabled.value
 										) {
-											void saveNotificationSoundUrl();
+											saveNotificationSoundUrl();
 										}
 									}}
 								>
@@ -1602,8 +1259,8 @@
 										placeholder="https://example.com/notification.mp3"
 										aria-label="Notification sound URL"
 										aria-invalid={!!soundError}
-										disabled={!notificationsEnabled ||
-											!soundEnabled}
+										disabled={!notificationsEnabled.value ||
+											!soundEnabled.value}
 										required
 									/>
 
@@ -1615,8 +1272,8 @@
 										<button
 											type="submit"
 											class="action"
-											disabled={!notificationsEnabled ||
-												!soundEnabled}
+											disabled={!notificationsEnabled.value ||
+												!soundEnabled.value}
 										>
 											Save sound
 										</button>
@@ -1624,15 +1281,15 @@
 											type="button"
 											class="small-button cancel-button"
 											onclick={cancelSoundUrlEdit}
-											disabled={!notificationsEnabled ||
-												!soundEnabled}
+											disabled={!notificationsEnabled.value ||
+												!soundEnabled.value}
 										>
 											Cancel
 										</button>
 									</div>
 								</form>
 							{:else}
-								<p class="source-url">{notificationSoundUrl}</p>
+								<p class="source-url">{notificationSoundUrl.value}</p>
 
 								<div class="form-actions">
 									<button
@@ -1640,8 +1297,8 @@
 										class="small-button"
 										onclick={() =>
 											void playNotificationSound()}
-										disabled={!notificationsEnabled ||
-											!soundEnabled ||
+										disabled={!notificationsEnabled.value ||
+											!soundEnabled.value ||
 											playingSound}
 									>
 										{playingSound
@@ -1652,8 +1309,8 @@
 										type="button"
 										class="small-button"
 										onclick={beginSoundUrlEdit}
-										disabled={!notificationsEnabled ||
-											!soundEnabled}
+										disabled={!notificationsEnabled.value ||
+											!soundEnabled.value}
 									>
 										Change
 									</button>
@@ -1687,11 +1344,7 @@
 					</span>
 					<input
 						type="checkbox"
-						checked={keepCanvasVisibleDuringRefresh}
-						onchange={(event) =>
-							setKeepCanvasVisibleDuringRefresh(
-								event.currentTarget.checked,
-							)}
+						bind:checked={keepCanvasVisibleDuringRefresh.value}
 					/>
 				</label>
 			</div>

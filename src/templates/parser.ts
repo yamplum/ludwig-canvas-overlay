@@ -15,11 +15,6 @@ async function hashText(text: string): Promise<string> {
     ).join("");
 }
 
-export async function fetchTemplateSet(url: string): Promise<TemplateSet> {
-    const result = await fetchTemplateSetSnapshot(url);
-    return result.templateSet;
-}
-
 export async function fetchTemplateSetSnapshot(
     url: string,
     options: { forceRefresh?: boolean } = {},
@@ -34,12 +29,14 @@ export async function fetchTemplateSetSnapshot(
         throw new Error("Invalid JSON");
     }
 
-    const [templateSet, contentHash] = await Promise.all([
-        Promise.resolve(parseTemplateSet(data)),
-        hashText(text),
-    ]);
+    return {
+        templateSet: parseTemplateSet(data),
+        contentHash: await hashText(text),
+    };
+}
 
-    return { templateSet, contentHash };
+function optionalNumber(value: unknown): number | undefined {
+    return typeof value === "number" ? value : undefined;
 }
 
 export function parseTemplateSet(data: unknown): TemplateSet {
@@ -68,8 +65,8 @@ export function parseTemplateSet(data: unknown): TemplateSet {
             throw new Error(`Template ${index}: invalid name`);
         }
 
-        if (typeof template.x !== "number" || typeof template.y !== "number") {
-            throw new Error(`Template ${index}: invalid coordinates`);
+        if (!Number.isInteger(template.x) || !Number.isInteger(template.y)) {
+            throw new Error(`Template ${index}: coordinates must be integers`);
         }
 
         if (
@@ -81,25 +78,13 @@ export function parseTemplateSet(data: unknown): TemplateSet {
 
         return {
             name: template.name,
-            x: template.x,
-            y: template.y,
+            x: template.x as number,
+            y: template.y as number,
             sources: [...template.sources],
-            frameCount:
-                typeof template.frameCount === "number"
-                    ? template.frameCount
-                    : undefined,
-            frameWidth:
-                typeof template.frameWidth === "number"
-                    ? template.frameWidth
-                    : undefined,
-            secondsPerFrame:
-                typeof template.secondsPerFrame === "number"
-                    ? template.secondsPerFrame
-                    : undefined,
-            startTimestamp:
-                typeof template.startTimestamp === "number"
-                    ? template.startTimestamp
-                    : undefined,
+            frameCount: optionalNumber(template.frameCount),
+            frameWidth: optionalNumber(template.frameWidth),
+            secondsPerFrame: optionalNumber(template.secondsPerFrame),
+            startTimestamp: optionalNumber(template.startTimestamp),
         };
     });
 

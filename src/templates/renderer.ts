@@ -1,10 +1,13 @@
 import type { Template } from "./types";
-import { fetchImageBlobUrl } from "./request";
-
-export type RenderMode = "color" | "index";
+import { fetchImage } from "./request";
+import {
+    getEarliestFrameChange,
+    getFrameIndex,
+    getFrameWidth,
+    setTimeoutAt,
+} from "./animation";
 
 export interface RenderOptions {
-    mode: RenderMode;
     focusMode?: boolean;
     templateDisplayMode?: "off" | "half" | "full";
     focusDimMode?: "partial" | "full";
@@ -18,7 +21,7 @@ interface RenderedTemplate {
 }
 
 interface ImageCacheEntry {
-    promise: Promise<HTMLImageElement>;
+    promise: Promise<ImageBitmap>;
     expiresAt: number;
 }
 
@@ -41,6 +44,16 @@ interface CanvasDimensions {
     height: number;
 }
 
+/**
+ * Each board pixel is drawn as an OVERLAY_SCALE x OVERLAY_SCALE block on the
+ * overlay canvas, so that "half" mode can draw a smaller square in the middle.
+ */
+const OVERLAY_SCALE = 9;
+
+/** Size the site gives the board canvas before the real board has loaded. */
+const PLACEHOLDER_WIDTH = 16;
+const PLACEHOLDER_HEIGHT = 9;
+
 const IMAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 const PIXEL_CACHE_TTL_MS = 5 * 60 * 1000;
 const PIXEL_CACHE_MAX_ENTRIES = 256;
@@ -61,7 +74,7 @@ let pixelCacheDbPromise: Promise<IDBDatabase | null> | undefined;
 // Image cache
 // -----------------------------------------------------------------------------
 
-function loadImage(url: string): Promise<HTMLImageElement> {
+function loadImage(url: string): Promise<ImageBitmap> {
     const now = Date.now();
 
     for (const [key, entry] of imageCache) {
@@ -70,41 +83,24 @@ function loadImage(url: string): Promise<HTMLImageElement> {
         }
     }
 
-    let cached = imageCache.get(url);
+    const cached = imageCache.get(url);
 
     if (cached) {
+        // Move to the end so the Map's insertion order works as an LRU.
         imageCache.delete(url);
         imageCache.set(url, cached);
         return cached.promise;
     }
 
     const entry: ImageCacheEntry = {
+        // Never expire while loading; the TTL starts once the image arrives.
         expiresAt: Number.POSITIVE_INFINITY,
-        promise: Promise.resolve().then(async () => {
-            const blobUrl = await fetchImageBlobUrl(url);
-
-            try {
-                const image = new Image();
-
-                await new Promise<void>((resolve, reject) => {
-                    image.onload = () => resolve();
-                    image.onerror = () =>
-                        reject(
-                            new Error(`Failed to load template image: ${url}`),
-                        );
-
-                    image.src = blobUrl;
-                });
-
-                entry.expiresAt = Date.now() + IMAGE_CACHE_TTL_MS;
-                return image;
-            } finally {
-                URL.revokeObjectURL(blobUrl);
-            }
+        promise: fetchImage(url).then((image) => {
+            entry.expiresAt = Date.now() + IMAGE_CACHE_TTL_MS;
+            return image;
         }),
     };
 
-    cached = entry;
     imageCache.set(url, entry);
 
     while (imageCache.size > IMAGE_CACHE_MAX_ENTRIES) {
@@ -355,15 +351,15 @@ async function getTemplatePixels(
     }
 
     const image = await loadImage(url);
-    const actualFrameWidth = frameWidth ?? image.naturalWidth;
+    const actualFrameWidth = frameWidth ?? image.width;
     const sourceX = frameIndex * actualFrameWidth;
-    const cropWidth = Math.min(actualFrameWidth, image.naturalWidth - sourceX);
+    const cropWidth = Math.min(actualFrameWidth, image.width - sourceX);
 
     if (cropWidth <= 0) return null;
 
     const canvas = document.createElement("canvas");
     canvas.width = cropWidth;
-    canvas.height = image.naturalHeight;
+    canvas.height = image.height;
 
     const context = canvas.getContext("2d");
     if (!context) return null;
@@ -373,11 +369,11 @@ async function getTemplatePixels(
         sourceX,
         0,
         cropWidth,
-        image.naturalHeight,
+        image.height,
         0,
         0,
         cropWidth,
-        image.naturalHeight,
+        image.height,
     );
 
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
@@ -404,45 +400,8 @@ function rgbKey(r: number, g: number, b: number): string {
     return `${r},${g},${b}`;
 }
 
-function getTemplateFrameIndex(template: Template, now: number): number {
-    const { frameCount, frameWidth, secondsPerFrame, startTimestamp } =
-        template;
-
-    if (
-        !Number.isInteger(frameCount) ||
-        frameCount === undefined ||
-        frameCount <= 1 ||
-        typeof frameWidth !== "number" ||
-        !Number.isFinite(frameWidth) ||
-        frameWidth <= 0 ||
-        typeof secondsPerFrame !== "number" ||
-        !Number.isFinite(secondsPerFrame) ||
-        secondsPerFrame <= 0 ||
-        typeof startTimestamp !== "number" ||
-        !Number.isFinite(startTimestamp)
-    ) {
-        return 0;
-    }
-
-    if (now < startTimestamp) return 0;
-
-    const elapsedFrames = Math.floor((now - startTimestamp) / secondsPerFrame);
-
-    return Math.min(frameCount - 1, Math.max(0, elapsedFrames));
-}
-
-function getTemplateFrameWidth(template: Template): number | undefined {
-    if (
-        template.frameCount !== undefined &&
-        template.frameCount > 1 &&
-        typeof template.frameWidth === "number" &&
-        Number.isFinite(template.frameWidth) &&
-        template.frameWidth > 0
-    ) {
-        return template.frameWidth;
-    }
-
-    return undefined;
+function isPlaceholderSize(width: number, height: number): boolean {
+    return width === PLACEHOLDER_WIDTH && height === PLACEHOLDER_HEIGHT;
 }
 
 function isValidBoardImage(image: HTMLImageElement): boolean {
@@ -501,10 +460,8 @@ export class TemplateRenderer {
         this.overlayParent = overlayParent;
         this.lastWrapperInvisible = parent.classList.contains("invisible");
 
-        this.hasCompletedInitialLoad =
-            source.width > 0 &&
-            source.height > 0 &&
-            !(source.width === 16 && source.height === 9);
+        this.hasCompletedInitialLoad = false;
+        this.checkInitialLoadComplete();
 
         this.prepareOverlayParent();
         this.refreshSnapshot = this.createRefreshSnapshot();
@@ -718,7 +675,7 @@ export class TemplateRenderer {
         if (
             this.source.width > 0 &&
             this.source.height > 0 &&
-            !(this.source.width === 16 && this.source.height === 9)
+            !isPlaceholderSize(this.source.width, this.source.height)
         ) {
             this.hasCompletedInitialLoad = true;
         }
@@ -770,30 +727,37 @@ export class TemplateRenderer {
     // -------------------------------------------------------------------------
 
     private resizeOverlay(width: number, height: number): void {
+        const overlayWidth = width * OVERLAY_SCALE;
+        const overlayHeight = height * OVERLAY_SCALE;
+
         if (
-            this.overlay.width === width * 9 &&
-            this.overlay.height === height * 9
+            this.overlay.width === overlayWidth &&
+            this.overlay.height === overlayHeight
         ) {
             return;
         }
 
+        // Resizing a canvas clears it; keep the old frame visible (stretched)
+        // until the next render replaces it.
         const previous = document.createElement("canvas");
         previous.width = this.overlay.width;
         previous.height = this.overlay.height;
 
         const previousContext = previous.getContext("2d");
+        const keepPrevious =
+            previousContext !== null && previous.width > 0 && previous.height > 0;
 
-        if (previousContext && previous.width > 0 && previous.height > 0) {
+        if (keepPrevious) {
             previousContext.drawImage(this.overlay, 0, 0);
         }
 
-        this.overlay.width = width * 9;
-        this.overlay.height = height * 9;
+        this.overlay.width = overlayWidth;
+        this.overlay.height = overlayHeight;
 
         this.context.imageSmoothingEnabled = false;
 
-        if (previousContext && previous.width > 0 && previous.height > 0) {
-            this.context.drawImage(previous, 0, 0, width * 9, height * 9);
+        if (keepPrevious) {
+            this.context.drawImage(previous, 0, 0, overlayWidth, overlayHeight);
         }
     }
 
@@ -813,7 +777,7 @@ export class TemplateRenderer {
         let width = this.source.width;
         let height = this.source.height;
 
-        if (width === 16 && height === 9) {
+        if (isPlaceholderSize(width, height)) {
             const image = this.getBoardImage();
 
             if (!image || !isValidBoardImage(image)) {
@@ -837,8 +801,8 @@ export class TemplateRenderer {
             width !== this.sourceWidth || height !== this.sourceHeight;
 
         const overlayDimensionsChanged =
-            this.overlay.width !== width * 9 ||
-            this.overlay.height !== height * 9;
+            this.overlay.width !== width * OVERLAY_SCALE ||
+            this.overlay.height !== height * OVERLAY_SCALE;
 
         if (!dimensionsChanged && !overlayDimensionsChanged) {
             return false;
@@ -901,8 +865,6 @@ export class TemplateRenderer {
     // -------------------------------------------------------------------------
 
     setTemplates(templates: Template[]): void {
-        console.log("[Ludwig] Renderer received templates:", templates.length);
-
         this.templates = templates;
 
         if (
@@ -941,46 +903,6 @@ export class TemplateRenderer {
         ) {
             void this.render();
         }
-    }
-
-    async getFirstOpaquePixel(
-        template: Template,
-    ): Promise<{ x: number; y: number } | undefined> {
-        const sourceUrl = template.sources[0];
-        if (!sourceUrl) return undefined;
-
-        let rendered = this.renderedTemplates.find(
-            (item) =>
-                item.template === template && item.sourceUrl === sourceUrl,
-        );
-
-        if (!rendered) {
-            await this.render();
-
-            rendered = this.renderedTemplates.find(
-                (item) =>
-                    item.template === template && item.sourceUrl === sourceUrl,
-            );
-        }
-
-        if (!rendered) return undefined;
-
-        const { pixels } = rendered;
-
-        for (let y = 0; y < pixels.height; y++) {
-            for (let x = 0; x < pixels.width; x++) {
-                const alphaIndex = (y * pixels.width + x) * 4 + 3;
-
-                if (pixels.data[alphaIndex] > 0) {
-                    return {
-                        x: template.x + x + 0.5,
-                        y: template.y + y + 0.5,
-                    };
-                }
-            }
-        }
-
-        return undefined;
     }
 
     // -------------------------------------------------------------------------
@@ -1196,46 +1118,17 @@ export class TemplateRenderer {
     private scheduleAnimationRender(): void {
         this.clearAnimationTimer();
 
-        const now = Date.now() / 1000;
-        let nextFrameTimestamp = Number.POSITIVE_INFINITY;
+        const next = getEarliestFrameChange(this.templates, Date.now() / 1000);
+        if (next === undefined) return;
 
-        for (const template of this.templates) {
-            const { frameCount, secondsPerFrame, startTimestamp } = template;
-
-            if (
-                !Number.isInteger(frameCount) ||
-                frameCount === undefined ||
-                frameCount <= 1 ||
-                getTemplateFrameWidth(template) === undefined ||
-                typeof secondsPerFrame !== "number" ||
-                !Number.isFinite(secondsPerFrame) ||
-                secondsPerFrame <= 0 ||
-                typeof startTimestamp !== "number" ||
-                !Number.isFinite(startTimestamp)
-            ) {
-                continue;
-            }
-
-            const currentFrame = getTemplateFrameIndex(template, now);
-
-            if (currentFrame >= frameCount - 1) continue;
-
-            const nextBoundary =
-                now < startTimestamp
-                    ? startTimestamp
-                    : startTimestamp + (currentFrame + 1) * secondsPerFrame;
-
-            nextFrameTimestamp = Math.min(nextFrameTimestamp, nextBoundary);
-        }
-
-        if (!Number.isFinite(nextFrameTimestamp)) return;
-
-        const delay = Math.max(0, (nextFrameTimestamp - now) * 1000);
-
-        this.animationTimer = window.setTimeout(() => {
-            this.animationTimer = undefined;
-            void this.render();
-        }, delay + 5);
+        this.animationTimer = setTimeoutAt(
+            () => {
+                this.animationTimer = undefined;
+                void this.render();
+            },
+            next,
+            5,
+        );
     }
 
     // -------------------------------------------------------------------------
@@ -1248,15 +1141,12 @@ export class TemplateRenderer {
         const jobs = this.templates.flatMap((template) =>
             template.sources.map(async (url) => {
                 try {
-                    const frameIndex = getTemplateFrameIndex(
-                        template,
-                        timestamp,
-                    );
+                    const frameIndex = getFrameIndex(template, timestamp);
 
                     const pixels = await getTemplatePixels(
                         url,
                         frameIndex,
-                        getTemplateFrameWidth(template),
+                        getFrameWidth(template),
                     );
 
                     if (!pixels) {
