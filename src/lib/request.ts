@@ -1,4 +1,4 @@
-import { GM_xmlhttpRequest } from "$";
+import { GM } from "$";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -20,7 +20,7 @@ function gmGet(
     } = {},
 ): Promise<{ responseText: string; response: unknown }> {
     return new Promise((resolve, reject) => {
-        GM_xmlhttpRequest({
+        GM.xmlHttpRequest({
             method: "GET",
             url,
             ...options,

@@ -1,19 +1,17 @@
+import { preloadStorage } from "./lib/gmStorage";
 import { mountOverlay } from "./ui/mount";
 
-function initialize() {
+async function initialize() {
     console.log("[Ludwig] Initializing");
 
-    const overlay = mountOverlay();
+    // Settings are read synchronously by the UI; load them first.
+    await preloadStorage();
 
-    Object.assign(window, {
-        __ludwigDestroy: () => {
-            overlay.destroy();
-        },
-    });
+    mountOverlay();
 }
 
 if (document.readyState === "complete") {
-    initialize();
+    void initialize();
 } else {
-    window.addEventListener("load", initialize, { once: true });
+    window.addEventListener("load", () => void initialize(), { once: true });
 }

@@ -1,6 +1,6 @@
 # fast.ludwig.gg Pixel Canvas Overlay
 
-Add this script to your userscript manager extension of choice (Violentmonkey, Tampermonkey, etc.; Greasemonkey 4 is not supported because it lacks the synchronous `GM_*` APIs): https://github.com/yamplum/ludwig-canvas-overlay/releases/latest/download/ludwig-overlay.user.js
+Add this script to your userscript manager extension of choice (Violentmonkey, Tampermonkey, Greasemonkey, etc.): https://github.com/yamplum/ludwig-canvas-overlay/releases/latest/download/ludwig-overlay.user.js
 
 100% organic AI slop (thanks Chappy).
 
@@ -20,7 +20,7 @@ Add this script to your userscript manager extension of choice (Violentmonkey, T
 
 ## For devs
 
-Dev server with `pnpm run dev` (the local server functions as the script url; open and add, it will hot-reload afterwards).
+Dev server with `pnpm run dev` (the local server functions as the script url; open and add, it will hot-reload afterwards). Code changes hot-reload, but the userscript header (grants, matches) does not: reinstall the dev script after changing it in `vite.config.ts`.
 Build with `pnpm run build`. Type-check with `pnpm run check`.
 ### Project layout
 

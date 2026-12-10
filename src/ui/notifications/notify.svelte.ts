@@ -1,4 +1,4 @@
-import { GM_notification } from "$";
+import { GM } from "$";
 import type { Template } from "../../templates/types";
 import { getAnimation } from "../../templates/animation";
 import {
@@ -49,7 +49,13 @@ export const soundPlayer = new SoundPlayer();
 function sendNotification(title: string, text: string): void {
     if (!notificationsEnabled.value) return;
 
-    GM_notification({ title, text, timeout: NOTIFICATION_TIMEOUT_MS });
+    // Returns a promise in most managers but a control object in
+    // Violentmonkey; Promise.resolve handles both.
+    Promise.resolve(
+        GM.notification({ title, text, timeout: NOTIFICATION_TIMEOUT_MS }),
+    ).catch((error: unknown) =>
+        console.warn("[Ludwig] Notification failed:", error),
+    );
 
     if (soundEnabled.value) void soundPlayer.play();
 }

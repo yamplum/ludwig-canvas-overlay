@@ -26,11 +26,14 @@ export default defineConfig({
                 // Trailing * so that /place?charity=... links also match.
                 match: ["https://fast.ludwig.gg/place*"],
 
+                // GM.* (Greasemonkey 4 style) works in every current manager.
+                // After changing this list, reinstall the dev script: the
+                // installed copy keeps the grants it was installed with.
                 grant: [
-                    "GM_getValue",
-                    "GM_setValue",
-                    "GM_xmlhttpRequest",
-                    "GM_notification",
+                    "GM.getValue",
+                    "GM.setValue",
+                    "GM.xmlHttpRequest",
+                    "GM.notification",
                 ],
 
                 connect: ["*"],
