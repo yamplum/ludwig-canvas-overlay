@@ -9,6 +9,16 @@ export default defineConfig({
         __USERSCRIPT_VERSION__: JSON.stringify(packageJson.version),
     },
 
+    // vite-plugin-monkey's client module (imported as "$") has a key baked
+    // in that is derived from the userscript header. Pre-bundled, it is
+    // served as "immutable" under a URL that doesn't change with the header,
+    // so after a header change browsers kept a stale copy whose key didn't
+    // match the installed dev script, and every GM function was undefined
+    // until a hard refresh. Unbundled, it is revalidated on every load.
+    optimizeDeps: {
+        exclude: ["vite-plugin-monkey/dist/client"],
+    },
+
     plugins: [
         svelte(),
         monkey({

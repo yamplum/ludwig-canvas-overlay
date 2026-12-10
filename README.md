@@ -20,7 +20,7 @@ Add this script to your userscript manager extension of choice (Violentmonkey, T
 
 ## For devs
 
-Dev server with `pnpm run dev` (the local server functions as the script url; open and add, it will hot-reload afterwards). Code changes hot-reload, but the userscript header (grants, matches) does not: reinstall the dev script after changing it in `vite.config.ts`.
+Dev server with `pnpm run dev` (the local server functions as the script url; open and add, it will hot-reload afterwards). Code changes hot-reload, but the userscript header does not: reinstall the dev script after changing the `userscript` options in `vite.config.ts`.
 Build with `pnpm run build`. Type-check with `pnpm run check`.
 ### Project layout
 
