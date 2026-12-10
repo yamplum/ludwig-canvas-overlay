@@ -38,9 +38,9 @@ const OVERLAY_SCALE = 9;
  * DOM layout it expects (the site's):
  *
  *     boardParent            <- overlay + snapshot canvases are added here
- *       wrapper              <- gets the "loading" class during reloads
- *         canvas (source)
- *       img                  <- board image, replaced on each reload
+ *       wrapper              <- hidden while the board is loading
+ *         canvas (source)    <- 16x9 placeholder size until the board loads
+ *       img                  <- PNG of the board, shown only while loading
  */
 export class TemplateRenderer {
     private overlay: HTMLCanvasElement;
@@ -52,10 +52,6 @@ export class TemplateRenderer {
     private highlight = new PaletteHighlight();
     private observer: MutationObserver;
     private removeClickListeners: () => void;
-
-    /** Set between a new board image appearing and it being removed. */
-    private refreshingImage?: HTMLImageElement;
-    private hasCompletedInitialLoad = false;
 
     private board: Size = { width: 0, height: 0 };
 
@@ -80,7 +76,6 @@ export class TemplateRenderer {
         }
 
         this.boardParent = boardParent;
-        this.checkInitialLoadComplete();
         this.makeBoardParentPositioned();
 
         this.snapshot = new RefreshSnapshot(boardParent, source);
@@ -108,8 +103,8 @@ export class TemplateRenderer {
         });
         this.observer.observe(boardParent, { childList: true });
 
-        const initialBoardImage = this.getBoardImage();
-        if (initialBoardImage) this.watchInitialBoardImage(initialBoardImage);
+        const boardImage = this.getBoardImage();
+        if (boardImage) this.watchBoardImage(boardImage);
 
         this.removeClickListeners = onClickWithoutDrag(source, {
             onClick: this.handleClick,
@@ -185,7 +180,6 @@ export class TemplateRenderer {
         const loaded = await this.loadTemplates(Date.now() / 1000);
 
         if (version !== this.renderVersion) return;
-        if (this.refreshingImage) return;
 
         this.syncDimensions();
 
@@ -315,75 +309,21 @@ export class TemplateRenderer {
     // -------------------------------------------------------------------------
 
     private handleMutations = (records: MutationRecord[]): void => {
-        let boardChildrenChanged = false;
-
         for (const record of records) {
-            if (record.type === "attributes") {
-                if (
-                    record.target === this.source.parentElement &&
-                    record.attributeName === "class"
-                ) {
-                    this.snapshot.handleWrapperClassChange(
-                        this.hasCompletedInitialLoad,
-                    );
-                    this.syncSnapshot();
-                }
-
-                if (
-                    record.target === this.source &&
-                    (record.attributeName === "width" ||
-                        record.attributeName === "height")
-                ) {
-                    this.checkInitialLoadComplete();
-                }
-
-                continue;
+            if (
+                record.target === this.source.parentElement &&
+                record.attributeName === "class"
+            ) {
+                this.syncSnapshot();
             }
-
-            boardChildrenChanged = true;
 
             for (const node of record.addedNodes) {
-                if (
-                    node instanceof HTMLImageElement &&
-                    node.parentElement === this.boardParent
-                ) {
-                    this.handleBoardImageAdded(node);
-                }
-            }
-
-            for (const node of record.removedNodes) {
-                if (node === this.refreshingImage) {
-                    this.refreshingImage = undefined;
-                }
+                if (node instanceof HTMLImageElement) this.watchBoardImage(node);
             }
         }
 
-        if (this.refreshingImage) return;
-
-        if (this.syncDimensions() || boardChildrenChanged) {
-            void this.render();
-        }
+        if (this.syncDimensions()) void this.render();
     };
-
-    private checkInitialLoadComplete(): void {
-        const { width, height } = this.source;
-
-        if (width > 0 && height > 0 && !isPlaceholderBoardSize(width, height)) {
-            this.hasCompletedInitialLoad = true;
-        }
-    }
-
-    /**
-     * A new board image means a reload is starting: hold the current size
-     * (the canvas may briefly change size) until the old image is removed.
-     */
-    private handleBoardImageAdded(image: HTMLImageElement): void {
-        if (this.board.width > 0 && this.board.height > 0) {
-            this.refreshingImage = image;
-        } else {
-            this.watchInitialBoardImage(image);
-        }
-    }
 
     private getBoardImage(): HTMLImageElement | undefined {
         for (const child of this.boardParent.children) {
@@ -393,49 +333,40 @@ export class TemplateRenderer {
         return undefined;
     }
 
-    private watchInitialBoardImage(image: HTMLImageElement): void {
+    /** The board image can give us the board size before the canvas does. */
+    private watchBoardImage(image: HTMLImageElement): void {
         image.addEventListener("load", this.handleBoardImageLoad, {
             once: true,
         });
-
-        if (image.complete && hasImageSize(image)) {
-            this.handleBoardImageLoad();
-        }
     }
 
     private handleBoardImageLoad = (): void => {
-        if (this.refreshingImage) return;
-
         if (this.syncDimensions()) void this.render();
     };
 
     /**
-     * Matches the overlay size to the board. Returns true if it changed.
-     * While the board canvas still has its placeholder size, the size is
-     * taken from the board image (and applied to the canvas).
+     * The board size, in board pixels. While the canvas still has its
+     * placeholder size, this is the size of the board image on first load,
+     * and unknown afterwards (reloads keep the last known size).
      */
+    private readBoardSize(): Size | undefined {
+        const { width, height } = this.source;
+
+        if (!isPlaceholderBoardSize(width, height)) return { width, height };
+        if (this.board.width > 0) return undefined;
+
+        const image = this.getBoardImage();
+        if (!image || image.naturalWidth <= 0) return undefined;
+
+        return { width: image.naturalWidth, height: image.naturalHeight };
+    }
+
+    /** Matches the overlay size to the board. Returns true if it changed. */
     private syncDimensions(): boolean {
-        if (this.refreshingImage) return false;
+        const size = this.readBoardSize();
+        if (!size) return false;
 
-        let { width, height } = this.source;
-
-        if (isPlaceholderBoardSize(width, height)) {
-            const image = this.getBoardImage();
-            if (!image || !hasImageSize(image)) return false;
-
-            width = image.naturalWidth;
-            height = image.naturalHeight;
-
-            if (this.source.width !== width || this.source.height !== height) {
-                this.source.width = width;
-                this.source.height = height;
-            }
-
-            this.hasCompletedInitialLoad = true;
-        }
-
-        if (width <= 0 || height <= 0) return false;
-
+        const { width, height } = size;
         const overlayWidth = width * OVERLAY_SCALE;
         const overlayHeight = height * OVERLAY_SCALE;
 
@@ -507,10 +438,6 @@ function paintOptions(options: RenderOptions): PaintOptions {
         displayMode: focusMode ? (options.templateDisplayMode ?? "half") : "half",
         dimMode: options.focusDimMode ?? "partial",
     };
-}
-
-function hasImageSize(image: HTMLImageElement): boolean {
-    return image.naturalWidth > 0 && image.naturalHeight > 0;
 }
 
 function createOverlayCanvas(): HTMLCanvasElement {

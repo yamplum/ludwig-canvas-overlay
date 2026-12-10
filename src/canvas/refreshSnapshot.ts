@@ -1,14 +1,18 @@
-import { BOARD_LOADING_CLASS } from "../site/dom";
+import { BOARD_LOADING_CLASS, isPlaceholderBoardSize } from "../site/dom";
 
 /**
  * "Prevent canvas flashing": while the site reloads the board it hides the
  * board canvas. This shows a frozen copy of the last frame in its place.
+ *
+ * The copy is taken when the board gets hidden. On first load there is
+ * nothing to copy (the canvas still has its placeholder size), so the site's
+ * own loading image shows as usual.
  */
 export class RefreshSnapshot {
     #canvas = createSnapshotCanvas();
     #wasLoading: boolean;
-    /** The first load also hides the board; only later loads count. */
-    #refreshStarted = false;
+    /** Whether the snapshot holds the board as it was when it got hidden. */
+    #hasFrame = false;
 
     constructor(
         parent: HTMLElement,
@@ -18,27 +22,18 @@ export class RefreshSnapshot {
         parent.appendChild(this.#canvas);
     }
 
-    /** Call when the board wrapper's class changes, then call sync(). */
-    handleWrapperClassChange(initialLoadComplete: boolean): void {
+    /** Call whenever the board may have been hidden or shown again. */
+    sync(enabled: boolean): void {
         const loading = this.#isLoading();
 
-        if (loading && !this.#wasLoading && initialLoadComplete) {
-            this.#refreshStarted = true;
+        if (!loading) {
+            this.#hasFrame = false;
+        } else if (!this.#wasLoading) {
+            this.#hasFrame = this.#capture();
         }
 
         this.#wasLoading = loading;
-    }
-
-    /** Shows or hides the snapshot to match the board's current state. */
-    sync(enabled: boolean): void {
-        const style = this.#canvas.style;
-
-        if (enabled && this.#refreshStarted && this.#isLoading()) {
-            if (style.display !== "block") this.#capture();
-            style.display = "block";
-        } else {
-            style.display = "none";
-        }
+        this.#canvas.style.display = enabled && this.#hasFrame ? "block" : "none";
     }
 
     destroy(): void {
@@ -53,21 +48,23 @@ export class RefreshSnapshot {
         );
     }
 
-    #capture(): void {
+    /** Copies the board canvas. Returns false if there was no board to copy. */
+    #capture(): boolean {
         const { width, height } = this.source;
-        if (width <= 0 || height <= 0) return;
+        if (isPlaceholderBoardSize(width, height)) return false;
 
         try {
             this.#canvas.width = width;
             this.#canvas.height = height;
 
             const context = this.#canvas.getContext("2d");
-            if (!context) return;
+            if (!context) return false;
 
-            context.clearRect(0, 0, width, height);
-            context.drawImage(this.source, 0, 0, width, height);
+            context.drawImage(this.source, 0, 0);
+            return true;
         } catch (error) {
             console.warn("[Ludwig] Could not capture canvas before refresh:", error);
+            return false;
         }
     }
 }

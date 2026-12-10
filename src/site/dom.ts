@@ -27,7 +27,10 @@ export const DONATE_LINK_SELECTOR = 'a[href="/donate?place"]';
  */
 export const BOARD_LOADING_CLASS = "invisible";
 
-/** Size the site gives the board canvas before the real board has loaded. */
+/**
+ * Whether a board canvas size means the board hasn't loaded: the site uses
+ * 16x9 until it knows the real size.
+ */
 export function isPlaceholderBoardSize(width: number, height: number): boolean {
-    return width === 16 && height === 9;
+    return width <= 0 || height <= 0 || (width === 16 && height === 9);
 }
