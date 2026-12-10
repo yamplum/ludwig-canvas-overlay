@@ -31,3 +31,16 @@ export function formatTimeAgo(timestamp: number, now: number): string {
 export function plural(count: number, noun: string): string {
     return `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
 }
+
+/**
+ * `part` as a percentage of `whole`, rounded down so that it only shows
+ * 100% when complete.
+ */
+export function formatPercent(part: number, whole: number, decimals = 1): string {
+    if (whole <= 0) return "0%";
+
+    const factor = 10 ** decimals;
+    const percent = Math.floor((part / whole) * 100 * factor) / factor;
+
+    return `${percent.toFixed(decimals)}%`;
+}

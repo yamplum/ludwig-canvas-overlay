@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { StoredTemplateSource, Template } from "../../../templates/types";
+	import type { TemplateProgress } from "../../../canvas/types";
 	import { sourceStore } from "../../state/sources.svelte";
 	import {
 		isSourceCollapsed,
@@ -16,9 +17,11 @@
 	interface Props {
 		source: StoredTemplateSource;
 		selectedTemplate: Template | undefined;
+		/** Progress of the templates being drawn. */
+		progress: Map<Template, TemplateProgress>;
 	}
 
-	let { source, selectedTemplate }: Props = $props();
+	let { source, selectedTemplate, progress }: Props = $props();
 
 	const collapsed = $derived(isSourceCollapsed(source.id));
 
@@ -137,6 +140,7 @@
 							sourceId={source.id}
 							key={keys[index]}
 							selected={selectedTemplate === template}
+							progress={progress.get(template)}
 						/>
 					{/each}
 				</div>

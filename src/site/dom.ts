@@ -27,6 +27,11 @@ export const DONATE_LINK_SELECTOR = 'a[href="/donate?place"]';
  */
 export const BOARD_LOADING_CLASS = "invisible";
 
+/** While the board loads, the site hides the canvas's wrapper. */
+export function isBoardHidden(canvas: HTMLCanvasElement): boolean {
+    return canvas.parentElement?.classList.contains(BOARD_LOADING_CLASS) === true;
+}
+
 /**
  * Whether a board canvas size means the board hasn't loaded: the site uses
  * 16x9 until it knows the real size.

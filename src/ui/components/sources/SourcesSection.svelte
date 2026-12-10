@@ -1,19 +1,19 @@
 <script lang="ts">
 	import type { Template } from "../../../templates/types";
-	import type { TemplateCoverage } from "../../../canvas/types";
+	import type { BoardProgress } from "../../../canvas/types";
 	import { sourceStore } from "../../state/sources.svelte";
 	import { visibility } from "../../state/visibility.svelte";
 	import VisibilityButton from "../common/VisibilityButton.svelte";
 	import AddSource from "./AddSource.svelte";
-	import CoverageCounter from "./CoverageCounter.svelte";
+	import ProgressSummary from "./ProgressSummary.svelte";
 	import SourceCard from "./SourceCard.svelte";
 
 	interface Props {
-		coverage: TemplateCoverage;
+		progress: BoardProgress;
 		selectedTemplate: Template | undefined;
 	}
 
-	let { coverage, selectedTemplate }: Props = $props();
+	let { progress, selectedTemplate }: Props = $props();
 </script>
 
 <section>
@@ -26,10 +26,10 @@
 		/>
 	</div>
 
-	<CoverageCounter {coverage} />
+	<ProgressSummary {progress} />
 	<AddSource />
 
 	{#each sourceStore.sources as source (source.id)}
-		<SourceCard {source} {selectedTemplate} />
+		<SourceCard {source} {selectedTemplate} progress={progress.templates} />
 	{/each}
 </section>

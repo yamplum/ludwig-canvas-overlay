@@ -8,6 +8,8 @@ import { getTemplatePixels } from "../pixels/templatePixels";
 import { Timer } from "../lib/timers";
 import { isPlaceholderBoardSize } from "../site/dom";
 import { findPaletteInput } from "../site/palette";
+import { BoardReader } from "./boardReader";
+import { compareWithBoard, sameMask, type BoardComparison } from "./progress";
 import {
     buildPixelOwnership,
     countOwnedPixels,
@@ -20,11 +22,16 @@ import { RefreshSnapshot } from "./refreshSnapshot";
 import { TemplateOutline } from "./templateOutline";
 import { onClickWithoutDrag } from "./clickWithoutDrag";
 import type {
+    BoardProgress,
     RenderedTemplate,
     RendererCallbacks,
     RenderOptions,
     Size,
+    TemplateProgress,
 } from "./types";
+
+/** How often the board is compared with the templates. */
+const BOARD_CHECK_INTERVAL_MS = 1000;
 
 /**
  * Each board pixel is drawn as an OVERLAY_SCALE x OVERLAY_SCALE block on the
@@ -59,6 +66,12 @@ export class TemplateRenderer {
 
     private templates: Template[] = [];
     private renderedTemplates: RenderedTemplate[] = [];
+    /** Ownership of each board pixel, for renderedTemplates. */
+    private owners: Int32Array = new Int32Array(0);
+    private boardReader = new BoardReader();
+    private comparison?: BoardComparison;
+    private boardCheck: number;
+    private lastProgressKey = "";
     private selectedTemplate?: Template;
     private options: RenderOptions = {};
 
@@ -119,6 +132,12 @@ export class TemplateRenderer {
 
         this.syncDimensions();
         this.syncSnapshot();
+
+        // Pixels placed on the board don't change the DOM, so poll.
+        this.boardCheck = window.setInterval(
+            this.checkBoard,
+            BOARD_CHECK_INTERVAL_MS,
+        );
     }
 
     // -------------------------------------------------------------------------
@@ -148,7 +167,9 @@ export class TemplateRenderer {
         if (
             before.focusMode !== after.focusMode ||
             before.displayMode !== after.displayMode ||
-            (after.focusMode && before.dimMode !== after.dimMode)
+            (after.focusMode &&
+                (before.dimMode !== after.dimMode ||
+                    before.highlight !== after.highlight))
         ) {
             void this.render();
         }
@@ -162,6 +183,7 @@ export class TemplateRenderer {
     destroy(): void {
         this.renderVersion++;
         this.animationTimer.clear();
+        window.clearInterval(this.boardCheck);
         this.observer.disconnect();
         this.removeClickListeners();
 
@@ -196,23 +218,103 @@ export class TemplateRenderer {
         if (board.width <= 0 || board.height <= 0) return;
 
         this.renderedTemplates = loaded;
+        this.owners = buildPixelOwnership(loaded, board);
+        this.comparison = this.compareWithBoard();
 
-        const owners = buildPixelOwnership(loaded, board);
-
-        this.callbacks.onCoverage?.({
-            coveredPixels: countOwnedPixels(owners),
-            totalPixels: board.width * board.height,
-        });
-
-        paintOverlay(
-            this.context,
-            board,
-            loaded,
-            owners,
-            paintOptions(this.options),
-        );
+        this.paint();
+        // The templates may have changed even if the numbers didn't.
+        this.lastProgressKey = "";
+        this.reportProgress();
 
         this.scheduleNextFrame();
+    }
+
+    private paint(): void {
+        paintOverlay(
+            this.context,
+            this.board,
+            this.renderedTemplates,
+            this.owners,
+            paintOptions(this.options),
+            this.comparison?.wrong,
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Progress: comparing the templates with the board
+    // -------------------------------------------------------------------------
+
+    /** The comparison with the board as it is now, if it can be read. */
+    private compareWithBoard(): BoardComparison | undefined {
+        if (this.owners.length !== this.board.width * this.board.height) {
+            return undefined;
+        }
+
+        const pixels = this.boardReader.read(
+            this.source,
+            this.getBoardImage(),
+            this.board,
+        );
+
+        return (
+            pixels &&
+            compareWithBoard(
+                this.renderedTemplates,
+                this.owners,
+                this.board,
+                pixels,
+            )
+        );
+    }
+
+    private checkBoard = (): void => {
+        if (document.hidden || this.renderedTemplates.length === 0) return;
+
+        const comparison = this.compareWithBoard();
+        if (!comparison) return;
+
+        const changed = !sameMask(this.comparison?.wrong, comparison.wrong);
+        this.comparison = comparison;
+
+        if (changed) {
+            this.paint();
+            this.reportProgress();
+        }
+    };
+
+    /** Sends the progress to the panel, if it changed since last time. */
+    private reportProgress(): void {
+        const templates = new Map<Template, TemplateProgress>();
+        let correctPixels = 0;
+
+        this.comparison?.perItem.forEach((progress, index) => {
+            const { template } = this.renderedTemplates[index];
+            const sum = templates.get(template) ?? { correct: 0, total: 0 };
+
+            sum.correct += progress.correct;
+            sum.total += progress.total;
+            templates.set(template, sum);
+            correctPixels += progress.correct;
+        });
+
+        const progress: BoardProgress = {
+            boardPixels: this.board.width * this.board.height,
+            templatePixels: countOwnedPixels(this.owners),
+            correctPixels: this.comparison ? correctPixels : undefined,
+            templates,
+        };
+
+        const key = [
+            progress.boardPixels,
+            progress.templatePixels,
+            progress.correctPixels,
+            ...[...templates.values()].map((item) => item.correct),
+        ].join(",");
+
+        if (key === this.lastProgressKey) return;
+
+        this.lastProgressKey = key;
+        this.callbacks.onProgress?.(progress);
     }
 
     /** Loads the current frame of every template image; skips failures. */
@@ -446,6 +548,7 @@ function paintOptions(options: RenderOptions): PaintOptions {
         focusMode,
         displayMode: focusMode ? (options.templateDisplayMode ?? "half") : "half",
         dimMode: options.focusDimMode ?? "partial",
+        highlight: options.focusHighlight ?? "remaining",
     };
 }
 

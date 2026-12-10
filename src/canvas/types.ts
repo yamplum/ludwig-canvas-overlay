@@ -2,25 +2,37 @@ import type { Template } from "../templates/types";
 
 export type TemplateDisplayMode = "off" | "half" | "full";
 export type FocusDimMode = "partial" | "full";
+/** What focus mode leaves undimmed. */
+export type FocusHighlight = "template" | "remaining";
 
 export interface RenderOptions {
     focusMode?: boolean;
     /** How templates are drawn in focus mode (outside it: always "half"). */
     templateDisplayMode?: TemplateDisplayMode;
     focusDimMode?: FocusDimMode;
+    focusHighlight?: FocusHighlight;
     keepCanvasVisibleDuringRefresh?: boolean;
 }
 
-export interface TemplateCoverage {
-    coveredPixels: number;
-    totalPixels: number;
+export interface TemplateProgress {
+    correct: number;
+    total: number;
+}
+
+export interface BoardProgress {
+    boardPixels: number;
+    /** Board pixels covered by a template. */
+    templatePixels: number;
+    /** Covered pixels that match their template; unknown until the board can be read. */
+    correctPixels?: number;
+    templates: Map<Template, TemplateProgress>;
 }
 
 export interface RendererCallbacks {
     /** The user clicked a template pixel (or away from all templates). */
     onTemplateSelected?: (template: Template | undefined) => void;
-    /** Sent after every render. */
-    onCoverage?: (coverage: TemplateCoverage) => void;
+    /** Sent whenever template coverage or progress changes. */
+    onProgress?: (progress: BoardProgress) => void;
 }
 
 /** A template image (current frame) ready to draw. */

@@ -2,6 +2,7 @@
 	import Setting from "../common/Setting.svelte";
 	import {
 		focusDimMode,
+		focusHighlight,
 		focusMode,
 		templateDisplayMode,
 	} from "../../state/settings.svelte";
@@ -13,13 +14,23 @@
 	<div class="setting-group">
 		<Setting
 			title="Focus mode"
-			description="Dim everything outside the template areas."
+			description="Dim the board except the templates, or only the pixels they still need."
 		>
 			<input type="checkbox" bind:checked={focusMode.value} />
 		</Setting>
 
 		{#if focusMode.value}
 		<div class="setting-subgroup">
+			<Setting
+				title="Undimmed"
+				description="Show the whole template, or only pixels that don't match it yet."
+			>
+				<select bind:value={focusHighlight.value}>
+					<option value="remaining">Pixels left</option>
+					<option value="template">Whole template</option>
+				</select>
+			</Setting>
+
 			<Setting
 				title="Dimming"
 				description="Choose how strongly areas outside templates are dimmed."

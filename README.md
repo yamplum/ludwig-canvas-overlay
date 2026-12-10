@@ -7,15 +7,16 @@ Add this script to your userscript manager extension of choice (Violentmonkey, T
 ![Example screenshot](assets/screenshot.png)
 
 ## Features
-- Template list
+- Template list, with a hover outline to find each template on the board
 - Template visibility toggles
 - Multiple template sources
 - Highlight template pixel color in the palette
 - Support for templates in links (like `https://fast.ludwig.gg/place#charity=https://example.com/template.json`)
 - Frame countdown and notification for multiframe templates
 - Notification for free pixel refresh
-- Focus mode (half/full canvas dim, half/full template pixel fill size)
-- Total area counter for enabled templates
+- Progress per template and in total, with wrong pixels marked on the board
+- Focus mode (half/full canvas dim, dot/filled template pixels, undim the
+  whole template or only the pixels still to place)
 - and more...?
 
 ## For devs

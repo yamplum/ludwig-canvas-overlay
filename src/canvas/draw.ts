@@ -4,19 +4,20 @@
 
 import type {
     FocusDimMode,
+    FocusHighlight,
     RenderedTemplate,
     Size,
     TemplateDisplayMode,
 } from "./types";
 
 /** Marks board pixels no template covers in the ownership array. */
-const UNOWNED = -1;
+export const UNOWNED = -1;
 
 /**
  * Calls `visit` for every opaque template pixel that lands on the board,
  * with its board coordinates and the index of its RGBA data.
  */
-function forEachBoardPixel(
+export function forEachBoardPixel(
     item: RenderedTemplate,
     board: Size,
     visit: (boardX: number, boardY: number, dataIndex: number) => void,
@@ -106,16 +107,24 @@ export interface PaintOptions {
     focusMode: boolean;
     displayMode: TemplateDisplayMode;
     dimMode: FocusDimMode;
+    highlight: FocusHighlight;
 }
 
-/** Redraws the whole overlay. */
+/**
+ * Redraws the whole overlay. `wrong` marks the board pixels that don't match
+ * their template, when the board could be read: those get a dark ring, and
+ * in focus mode can be the only pixels left undimmed.
+ */
 export function paintOverlay(
     context: CanvasRenderingContext2D,
     board: Size,
     rendered: RenderedTemplate[],
     owners: Int32Array,
-    { focusMode, displayMode, dimMode }: PaintOptions,
+    { focusMode, displayMode, dimMode, highlight }: PaintOptions,
+    wrong?: Uint8Array,
 ): void {
+    const onlyRemaining = focusMode && highlight === "remaining" && wrong !== undefined;
+
     const { width, height } = context.canvas;
     const scaleX = width / board.width;
     const scaleY = height / board.height;
@@ -124,13 +133,15 @@ export function paintOverlay(
     context.clearRect(0, 0, width, height);
 
     if (focusMode) {
-        // Dim everything, then cut the template areas back out.
+        // Dim everything, then cut the template areas (or only the pixels
+        // still to place) back out.
         context.fillStyle =
             dimMode === "full" ? "rgba(0, 0, 0, 1)" : "rgba(0, 0, 0, 0.55)";
         context.fillRect(0, 0, width, height);
 
         for (let boardIndex = 0; boardIndex < owners.length; boardIndex++) {
             if (owners[boardIndex] === UNOWNED) continue;
+            if (onlyRemaining && !wrong[boardIndex]) continue;
 
             const { left, top, w, h } = cellRect(
                 boardIndex % board.width,
@@ -148,12 +159,21 @@ export function paintOverlay(
         const { data } = item.pixels;
 
         forEachBoardPixel(item, board, (boardX, boardY, dataIndex) => {
-            if (owners[boardY * board.width + boardX] !== templateIndex) return;
+            const boardIndex = boardY * board.width + boardX;
+            if (owners[boardIndex] !== templateIndex) return;
+
+            const isWrong = wrong?.[boardIndex] === 1;
+            if (onlyRemaining && !isWrong) return;
 
             const { left, top, w, h } =
                 displayMode === "full"
                     ? cellRect(boardX, boardY, scaleX, scaleY)
                     : centeredSquare(boardX, boardY, scaleX, scaleY);
+
+            if (isWrong && displayMode !== "full") {
+                context.fillStyle = "#000";
+                context.fillRect(left - 1, top - 1, w + 2, h + 2);
+            }
 
             context.fillStyle = `rgba(${data[dataIndex]}, ${data[dataIndex + 1]}, ${data[dataIndex + 2]}, ${data[dataIndex + 3] / 255})`;
             context.fillRect(left, top, w, h);

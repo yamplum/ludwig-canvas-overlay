@@ -1,4 +1,8 @@
-import type { FocusDimMode, TemplateDisplayMode } from "../../canvas/types";
+import type {
+    FocusDimMode,
+    FocusHighlight,
+    TemplateDisplayMode,
+} from "../../canvas/types";
 import { Persisted, oneOf } from "./persisted.svelte";
 
 export const DEFAULT_NOTIFICATION_SOUND_URL =
@@ -27,6 +31,12 @@ export const focusDimMode = new Persisted<FocusDimMode>(
     "focusDimMode",
     "partial",
     oneOf("partial", "full"),
+);
+
+export const focusHighlight = new Persisted<FocusHighlight>(
+    "focusHighlight",
+    "remaining",
+    oneOf("template", "remaining"),
 );
 
 export const keepCanvasVisibleDuringRefresh = new Persisted(

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import type { Template } from "../templates/types";
-	import type { TemplateCoverage } from "../canvas/types";
+	import type { BoardProgress } from "../canvas/types";
 	import { CanvasOverlayController } from "../canvas/controller";
 	import { FrameWatcher } from "../templates/frameWatcher";
 	import { BOARD_CANVAS_SELECTOR } from "../site/dom";
@@ -10,6 +10,7 @@
 	import { relocateDonateButton } from "../site/donateButton";
 	import {
 		focusDimMode,
+		focusHighlight,
 		focusMode,
 		keepCanvasVisibleDuringRefresh,
 		panelOpen,
@@ -30,14 +31,18 @@
 
 	let controller = $state<CanvasOverlayController>();
 	let selectedTemplate = $state<Template>();
-	let coverage = $state<TemplateCoverage>({ coveredPixels: 0, totalPixels: 0 });
+	let progress = $state<BoardProgress>({
+		boardPixels: 0,
+		templatePixels: 0,
+		templates: new Map(),
+	});
 
 	const frameWatcher = new FrameWatcher(notifyFrameChanged);
 
 	onMount(() => {
 		controller = new CanvasOverlayController(BOARD_CANVAS_SELECTOR, {
 			onTemplateSelected: (template) => (selectedTemplate = template),
-			onCoverage: (value) => (coverage = value),
+			onProgress: (value) => (progress = value),
 		});
 
 		const cleanups = [
@@ -68,6 +73,7 @@
 			focusMode: focusMode.value,
 			templateDisplayMode: templateDisplayMode.value,
 			focusDimMode: focusDimMode.value,
+			focusHighlight: focusHighlight.value,
 			keepCanvasVisibleDuringRefresh: keepCanvasVisibleDuringRefresh.value,
 		});
 	});
@@ -114,7 +120,7 @@
 	</header>
 
 	<main>
-		<SourcesSection {coverage} {selectedTemplate} />
+		<SourcesSection {progress} {selectedTemplate} />
 		<DisplaySettings />
 		<NotificationSettings />
 		<ExperimentalSettings />

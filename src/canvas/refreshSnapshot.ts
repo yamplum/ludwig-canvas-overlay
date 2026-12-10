@@ -1,4 +1,4 @@
-import { BOARD_LOADING_CLASS, isPlaceholderBoardSize } from "../site/dom";
+import { isBoardHidden, isPlaceholderBoardSize } from "../site/dom";
 
 /**
  * "Prevent canvas flashing": while the site reloads the board it hides the
@@ -41,11 +41,7 @@ export class RefreshSnapshot {
     }
 
     #isLoading(): boolean {
-        return (
-            this.source.parentElement?.classList.contains(
-                BOARD_LOADING_CLASS,
-            ) === true
-        );
+        return isBoardHidden(this.source);
     }
 
     /** Copies the board canvas. Returns false if there was no board to copy. */
