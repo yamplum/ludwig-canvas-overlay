@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Template } from "../../../templates/types";
 	import { visibility } from "../../state/visibility.svelte";
+	import { hoveredTemplate } from "../../state/hover.svelte";
 	import VisibilityButton from "../common/VisibilityButton.svelte";
 	import AnimationStatus from "./AnimationStatus.svelte";
 	import TemplateThumbnail from "./TemplateThumbnail.svelte";
@@ -15,9 +16,24 @@
 	}
 
 	let { template, sourceId, key, selected }: Props = $props();
+
+	// Don't leave the outline behind if this row goes away while hovered.
+	$effect(() => {
+		const current = template;
+		return () => hoveredTemplate.clear(current);
+	});
 </script>
 
-<div class="template-row" class:selected>
+<!-- Hovering a row outlines its template on the board. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+	class="template-row"
+	class:selected
+	onmouseenter={() => (hoveredTemplate.value = template)}
+	onmouseleave={() => hoveredTemplate.clear(template)}
+	onfocusin={() => (hoveredTemplate.value = template)}
+	onfocusout={() => hoveredTemplate.clear(template)}
+>
 	<TemplateThumbnail {template} />
 
 	<div class="template-details">

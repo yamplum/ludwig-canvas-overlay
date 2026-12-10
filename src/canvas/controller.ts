@@ -13,6 +13,7 @@ export class CanvasOverlayController {
 
     private templates: Template[] = [];
     private options: RenderOptions = {};
+    private outlined?: Template;
 
     private observer = new MutationObserver(() => this.syncCanvas());
 
@@ -38,6 +39,12 @@ export class CanvasOverlayController {
         this.renderer?.setOptions(this.options);
     }
 
+    /** Outlines a template on the board (undefined removes the outline). */
+    outlineTemplate(template: Template | undefined): void {
+        this.outlined = template;
+        this.renderer?.outlineTemplate(template);
+    }
+
     destroy(): void {
         this.observer.disconnect();
         this.renderer?.destroy();
@@ -61,5 +68,6 @@ export class CanvasOverlayController {
         this.renderer = new TemplateRenderer(canvas, this.callbacks);
         this.renderer.setTemplates(this.templates);
         this.renderer.setOptions(this.options);
+        this.renderer.outlineTemplate(this.outlined);
     }
 }

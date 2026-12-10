@@ -17,6 +17,7 @@ import {
 } from "./draw";
 import { PaletteHighlight } from "./paletteHighlight";
 import { RefreshSnapshot } from "./refreshSnapshot";
+import { TemplateOutline } from "./templateOutline";
 import { onClickWithoutDrag } from "./clickWithoutDrag";
 import type {
     RenderedTemplate,
@@ -49,6 +50,7 @@ export class TemplateRenderer {
     private previousBoardParentPosition: string | undefined;
 
     private snapshot: RefreshSnapshot;
+    private outline: TemplateOutline;
     private highlight = new PaletteHighlight();
     private observer: MutationObserver;
     private removeClickListeners: () => void;
@@ -91,6 +93,7 @@ export class TemplateRenderer {
 
         this.context = context;
         boardParent.appendChild(this.overlay);
+        this.outline = new TemplateOutline(boardParent, () => this.board);
 
         this.observer = new MutationObserver(this.handleMutations);
         this.observer.observe(source, {
@@ -151,6 +154,11 @@ export class TemplateRenderer {
         }
     }
 
+    /** Outlines a template on the board, or removes the outline. */
+    outlineTemplate(template: Template | undefined): void {
+        void this.outline.show(template);
+    }
+
     destroy(): void {
         this.renderVersion++;
         this.animationTimer.clear();
@@ -159,6 +167,7 @@ export class TemplateRenderer {
 
         this.highlight.destroy();
         this.snapshot.destroy();
+        this.outline.destroy();
         this.overlay.remove();
 
         if (this.previousBoardParentPosition !== undefined) {

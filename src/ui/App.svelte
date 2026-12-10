@@ -17,6 +17,7 @@
 	} from "./state/settings.svelte";
 	import { sourceStore } from "./state/sources.svelte";
 	import { visibility } from "./state/visibility.svelte";
+	import { hoveredTemplate } from "./state/hover.svelte";
 	import { clock } from "./state/clock.svelte";
 	import {
 		notifyFrameChanged,
@@ -69,6 +70,10 @@
 			focusDimMode: focusDimMode.value,
 			keepCanvasVisibleDuringRefresh: keepCanvasVisibleDuringRefresh.value,
 		});
+	});
+
+	$effect(() => {
+		controller?.outlineTemplate(hoveredTemplate.value);
 	});
 
 	// Only visible templates send frame-change notifications.
