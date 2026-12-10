@@ -16,7 +16,7 @@
 		templateDisplayMode,
 	} from "./state/settings.svelte";
 	import { sourceStore } from "./state/sources.svelte";
-	import { templateKey, visibility } from "./state/visibility.svelte";
+	import { visibility } from "./state/visibility.svelte";
 	import { clock } from "./state/clock.svelte";
 	import {
 		notifyFrameChanged,
@@ -54,8 +54,12 @@
 		};
 	});
 
+	const visibleTemplates = $derived(
+		visibility.visibleTemplates(sourceStore.sources),
+	);
+
 	$effect(() => {
-		controller?.setTemplates(visibility.visibleTemplates(sourceStore.sources));
+		controller?.setTemplates(visibleTemplates.map((item) => item.template));
 	});
 
 	$effect(() => {
@@ -67,16 +71,9 @@
 		});
 	});
 
-	// Frame-change notifications cover all templates, hidden ones included.
+	// Only visible templates send frame-change notifications.
 	$effect(() => {
-		frameWatcher.watch(
-			sourceStore.sources.flatMap((source) =>
-				(source.templateSet?.templates ?? []).map((template, index) => ({
-					key: templateKey(source.id, index),
-					template,
-				})),
-			),
-		);
+		frameWatcher.watch(visibleTemplates);
 	});
 </script>
 

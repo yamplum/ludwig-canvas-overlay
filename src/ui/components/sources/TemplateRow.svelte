@@ -6,13 +6,14 @@
 
 	interface Props {
 		template: Template;
-		/** Visibility key, from templateKey(). */
+		sourceId: string;
+		/** Visibility key, from templateKeys(). */
 		key: string;
 		/** Highlighted because the user clicked one of its pixels. */
 		selected: boolean;
 	}
 
-	let { template, key, selected }: Props = $props();
+	let { template, sourceId, key, selected }: Props = $props();
 
 	const preview = $derived(template.sources[0]);
 </script>
@@ -39,9 +40,9 @@
 	</div>
 
 	<VisibilityButton
-		visible={visibility.isTemplateVisible(key)}
+		visible={visibility.isTemplateVisible(sourceId, key)}
 		label={template.name}
 		title="template"
-		onclick={() => visibility.toggleTemplate(key)}
+		onclick={() => visibility.toggleTemplate(sourceId, key)}
 	/>
 </div>

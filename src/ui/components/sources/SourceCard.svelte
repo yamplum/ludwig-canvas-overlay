@@ -5,7 +5,7 @@
 		isSourceCollapsed,
 		toggleSourceCollapsed,
 	} from "../../state/settings.svelte";
-	import { templateKey, visibility } from "../../state/visibility.svelte";
+	import { templateKeys, visibility } from "../../state/visibility.svelte";
 	import VisibilityButton from "../common/VisibilityButton.svelte";
 	import RemoveSourceButton from "./RemoveSourceButton.svelte";
 	import TemplateRow from "./TemplateRow.svelte";
@@ -21,6 +21,7 @@
 	const title = $derived(source.templateSet?.faction ?? source.url);
 	const checking = $derived(sourceStore.checking[source.id] === true);
 	const error = $derived(sourceStore.errors[source.url]);
+	const keys = $derived(templateKeys(source.templateSet?.templates ?? []));
 </script>
 
 <article class="source-card">
@@ -94,7 +95,8 @@
 					{#each source.templateSet.templates as template, index (index)}
 						<TemplateRow
 							{template}
-							key={templateKey(source.id, index)}
+							sourceId={source.id}
+							key={keys[index]}
 							selected={selectedTemplate === template}
 						/>
 					{/each}

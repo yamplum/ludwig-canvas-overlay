@@ -74,13 +74,36 @@ class SourceStore {
         return undefined;
     }
 
+    /**
+     * Removes a source together with the sources it whitelisted. Removing a
+     * whitelisted source also stops its parent from adding it back.
+     */
     remove(source: StoredTemplateSource): void {
-        this.sources = this.sources.filter((item) => item.id !== source.id);
-        this.#save();
-        this.#setError(source.url);
+        const removed = this.sources.filter(
+            (item) => item.id === source.id || item.parentUrl === source.url,
+        );
+        const removedIds = new Set(removed.map((item) => item.id));
 
-        forgetCollapsedSource(source.id);
-        visibility.forgetSource(source.id);
+        this.sources = this.sources
+            .filter((item) => !removedIds.has(item.id))
+            .map((item) =>
+                item.url === source.parentUrl
+                    ? {
+                          ...item,
+                          dismissedWhitelistUrls: [
+                              ...(item.dismissedWhitelistUrls ?? []),
+                              source.url,
+                          ],
+                      }
+                    : item,
+            );
+        this.#save();
+
+        for (const item of removed) {
+            this.#setError(item.url);
+            forgetCollapsedSource(item.id);
+            visibility.forgetSource(item.id);
+        }
     }
 
     /** Fetches a source and replaces its stored template set. */
@@ -89,15 +112,14 @@ class SourceStore {
         { forceRefresh = false } = {},
     ): Promise<void> {
         await this.#request(source, forceRefresh, async (result) => {
-            const updated = this.#update({
-                ...source,
+            const updated = this.#update(source.id, () => ({
                 templateSet: result.templateSet,
                 contentHash: result.contentHash,
                 pendingUpdate: undefined,
                 lastCheckedAt: Date.now(),
-            });
+            }));
 
-            if (!source.parentUrl) {
+            if (updated && !updated.parentUrl) {
                 await this.#addWhitelisted(updated, result.templateSet, forceRefresh);
             }
         });
@@ -108,33 +130,33 @@ class SourceStore {
         if (!source.contentHash) return;
 
         await this.#request(source, false, async (result) => {
-            this.#update({
-                ...source,
+            // Compare against the current record: the user may have accepted
+            // an update while this request was in flight.
+            this.#update(source.id, (current) => ({
                 pendingUpdate:
-                    result.contentHash === source.contentHash
+                    result.contentHash === current.contentHash
                         ? undefined
                         : {
                               templateSet: result.templateSet,
                               contentHash: result.contentHash,
                           },
                 lastCheckedAt: Date.now(),
-            });
+            }));
         });
     }
 
     async acceptUpdate(source: StoredTemplateSource): Promise<void> {
-        const pending = source.pendingUpdate;
+        const pending = this.#find(source.id)?.pendingUpdate;
         if (!pending) return;
 
-        const updated = this.#update({
-            ...source,
+        const updated = this.#update(source.id, () => ({
             templateSet: pending.templateSet,
             contentHash: pending.contentHash,
             pendingUpdate: undefined,
             lastCheckedAt: Date.now(),
-        });
+        }));
 
-        if (!updated.parentUrl) {
+        if (updated && !updated.parentUrl) {
             await this.#addWhitelisted(updated, pending.templateSet);
         }
     }
@@ -185,7 +207,13 @@ class SourceStore {
         templateSet: TemplateSet,
         forceRefresh = false,
     ): Promise<void> {
-        const knownUrls = new Set(this.sources.map((source) => source.url));
+        // The parent may have been removed while it was loading.
+        if (!this.#find(parent.id)) return;
+
+        const knownUrls = new Set([
+            ...this.sources.map((source) => source.url),
+            ...(parent.dismissedWhitelistUrls ?? []),
+        ]);
         const additions: StoredTemplateSource[] = [];
 
         for (const entry of templateSet.whitelist ?? []) {
@@ -206,12 +234,29 @@ class SourceStore {
         }
     }
 
-    /** Replaces the source with the same id; returns the new record. */
-    #update(updated: StoredTemplateSource): StoredTemplateSource {
+    #find(id: string): StoredTemplateSource | undefined {
+        return this.sources.find((source) => source.id === id);
+    }
+
+    /**
+     * Applies changes to the current record with this id. Requests take a
+     * while, so they must never write back the (possibly outdated) copy
+     * they started with. Returns the new record, or undefined if the source
+     * has been removed in the meantime.
+     */
+    #update(
+        id: string,
+        changes: (current: StoredTemplateSource) => Partial<StoredTemplateSource>,
+    ): StoredTemplateSource | undefined {
+        const current = this.#find(id);
+        if (!current) return undefined;
+
+        const updated = { ...current, ...changes(current) };
         this.sources = this.sources.map((source) =>
-            source.id === updated.id ? updated : source,
+            source.id === id ? updated : source,
         );
         this.#save();
+
         return updated;
     }
 

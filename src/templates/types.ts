@@ -34,6 +34,9 @@ export interface StoredTemplateSource {
     /** URL of the source that listed this source in its whitelist. */
     parentUrl?: string;
 
+    /** Whitelisted URLs the user deleted; not re-added on the next load. */
+    dismissedWhitelistUrls?: string[];
+
     /** Last accepted version. */
     templateSet?: TemplateSet;
     contentHash?: string;
