@@ -31,24 +31,15 @@
 	});
 </script>
 
-<!-- Hovering a row outlines its template on the board; clicking goes to it. -->
+<!-- Clicking a row moves the board to its template and outlines it. -->
 <div class="template-item">
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-	class="template-row"
-	class:selected
-	class:pinned
-	onmouseenter={() => (outline.hovered = template)}
-	onmouseleave={() => outline.unhover(template)}
->
+<div class="template-row" class:selected class:pinned>
 	<button
 		type="button"
 		class="template-main"
 		aria-pressed={pinned}
 		title={pinned ? "Stop outlining on the board" : "Go to this template on the board"}
 		onclick={() => outline.toggle(template)}
-		onfocus={() => (outline.hovered = template)}
-		onblur={() => outline.unhover(template)}
 	>
 		<TemplateThumbnail {template} />
 

@@ -8,8 +8,7 @@ Add this script to your userscript manager extension of choice (Violentmonkey, T
 
 ## Features
 - Template list with search and a "To do" view (unfinished templates, most
-  pixels left first); hover a template to outline it on the board, click it
-  to pan and zoom the board to it
+  pixels left first); click a template to pan and zoom the board to it
 - Template visibility toggles
 - Multiple template sources
 - Highlight template pixel color in the palette

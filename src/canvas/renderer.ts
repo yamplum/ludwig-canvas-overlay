@@ -187,13 +187,10 @@ export class TemplateRenderer {
         }
     }
 
-    /**
-     * Outlines a template on the board (undefined removes the outline),
-     * dimming the rest of the board if `dim`.
-     */
-    outlineTemplate(template: Template | undefined, dim: boolean): void {
+    /** Outlines a template on the board (undefined removes the outline). */
+    outlineTemplate(template: Template | undefined): void {
         this.watchZoom();
-        void this.outline.show(template, dim);
+        void this.outline.show(template);
     }
 
     /**

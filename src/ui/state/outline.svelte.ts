@@ -1,27 +1,13 @@
 import type { Template } from "../../templates/types";
 
-/**
- * Which template to outline on the board: the one whose row is hovered (or
- * focused), else the one the user clicked (pinned).
- */
+/** The template outlined on the board: the last one the user clicked. */
 class OutlineState {
-    hovered = $state<Template>();
     pinned = $state<Template>();
 
     /** Moves the board view to a template; set by the app. */
     navigate?: (template: Template) => void;
 
-    get shown(): Template | undefined {
-        return this.hovered ?? this.pinned;
-    }
-
-    /** Hovering dims the rest of the board to help find the template; a
-     * pinned outline doesn't, so the board stays usable. */
-    get dim(): boolean {
-        return this.hovered !== undefined && this.hovered !== this.pinned;
-    }
-
-    /** Clicking a row: go to its template and pin it, or unpin it. */
+    /** Clicking a row: go to its template and outline it, or remove the outline. */
     toggle(template: Template): void {
         if (this.pinned === template) {
             this.pinned = undefined;
@@ -34,12 +20,7 @@ class OutlineState {
 
     /** Forgets `template`, e.g. when its row goes away. */
     forget(template: Template): void {
-        if (this.hovered === template) this.hovered = undefined;
         if (this.pinned === template) this.pinned = undefined;
-    }
-
-    unhover(template: Template): void {
-        if (this.hovered === template) this.hovered = undefined;
     }
 }
 

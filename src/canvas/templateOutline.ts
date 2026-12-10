@@ -4,15 +4,12 @@ import { boardToLocal, screenZoom } from "./boardGeometry";
 import { templateBounds } from "./templateBounds";
 import type { Size } from "./types";
 
-/**
- * Outlines one template on the board, optionally dimming the rest so the
- * template is easy to find.
- */
+/** Outlines one template on the board. */
 export class TemplateOutline {
     #element = createOutlineElement();
     /** Bumped on every show, so a slow load can't show a stale outline. */
     #version = 0;
-    #shown?: { bounds: Bounds; dim: boolean };
+    #bounds?: Bounds;
 
     constructor(
         private readonly parent: HTMLElement,
@@ -21,22 +18,21 @@ export class TemplateOutline {
         parent.appendChild(this.#element);
     }
 
-    async show(template: Template | undefined, dim: boolean): Promise<void> {
+    async show(template: Template | undefined): Promise<void> {
         const version = ++this.#version;
         const bounds = template && (await templateBounds(template));
         if (version !== this.#version) return;
 
-        this.#shown = bounds && { bounds, dim };
+        this.#bounds = bounds;
         this.refresh();
     }
 
     /** Re-places the outline, e.g. after the view was zoomed. */
     refresh(): void {
         const local =
-            this.#shown &&
-            boardToLocal(this.parent, this.board(), this.#shown.bounds);
+            this.#bounds && boardToLocal(this.parent, this.board(), this.#bounds);
 
-        if (!this.#shown || !local) {
+        if (!local) {
             this.#element.style.display = "none";
             return;
         }
@@ -44,7 +40,6 @@ export class TemplateOutline {
         // The site zooms with a CSS transform; keep the lines ~2 screen px.
         const line = 2 / screenZoom(this.parent);
         const shadows = [`0 0 0 ${line}px #fff`, `0 0 0 ${line * 2}px #000`];
-        if (this.#shown.dim) shadows.push("0 0 0 100000px rgba(0, 0, 0, 0.45)");
 
         Object.assign(this.#element.style, {
             display: "block",

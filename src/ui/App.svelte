@@ -88,7 +88,7 @@
 	});
 
 	$effect(() => {
-		controller?.outlineTemplate(outline.shown, outline.dim);
+		controller?.outlineTemplate(outline.pinned);
 	});
 
 	// Only visible templates send frame-change notifications.
