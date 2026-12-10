@@ -7,7 +7,8 @@ Add this script to your userscript manager extension of choice (Violentmonkey, T
 ![Example screenshot](assets/screenshot.png)
 
 ## Features
-- Template list, with a hover outline to find each template on the board
+- Template list with search and a "To do" view (unfinished templates, most
+  pixels left first); hover or click a template to outline it on the board
 - Template visibility toggles
 - Multiple template sources
 - Highlight template pixel color in the palette

@@ -31,7 +31,7 @@
 }
 
 .progress-summary progress,
-.template-progress progress {
+.template-details progress {
     width: 100%;
     height: 6px;
     border: 0;
@@ -42,27 +42,16 @@
 }
 
 .progress-summary progress::-webkit-progress-bar,
-.template-progress progress::-webkit-progress-bar {
+.template-details progress::-webkit-progress-bar {
     background: #333;
 }
 
 .progress-summary progress::-webkit-progress-value,
-.template-progress progress::-webkit-progress-value {
+.template-details progress::-webkit-progress-value {
     background: var(--accent-text);
 }
 
 .progress-summary progress::-moz-progress-bar,
-.template-progress progress::-moz-progress-bar {
+.template-details progress::-moz-progress-bar {
     background: var(--accent-text);
-}
-
-.template-progress {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    font-variant-numeric: tabular-nums;
-}
-
-.template-progress progress {
-    height: 4px;
 }

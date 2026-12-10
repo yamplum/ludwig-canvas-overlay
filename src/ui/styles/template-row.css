@@ -1,28 +1,55 @@
-/* components/sources/TemplateRow.svelte */
+/* components/sources/TemplateRow.svelte, TemplateThumbnail.svelte */
 
-/* Templates */
 .template-list {
-    margin-top: 12px;
+    margin-top: 8px;
     border-top: 1px solid var(--border);
+}
+
+.template-item {
+    border-bottom: 1px solid var(--border);
 }
 
 .template-row {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 0 8px 7px;
+    gap: 4px;
     border-left: 3px solid transparent;
-    border-bottom: 1px solid var(--border);
+}
+
+.template-row:hover {
+    background: #262626;
+}
+
+/* The clickable part: thumbnail and details. Clicking pins the outline. */
+.template-main {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0 6px 5px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.template-main:focus-visible {
+    outline: 2px solid #83b995;
+    outline-offset: -2px;
+    border-radius: 4px;
 }
 
 .template-preview {
-    flex: 0 0 64px;
-    width: 64px;
-    height: 64px;
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
     object-fit: contain;
     image-rendering: pixelated;
     background: var(--surface);
-    border-radius: 5px;
+    border-radius: 4px;
 }
 
 .template-preview-empty {
@@ -30,7 +57,7 @@
     align-items: center;
     justify-content: center;
     color: var(--text-muted);
-    font-size: 10px;
+    font-size: 9px;
     text-align: center;
 }
 
@@ -39,13 +66,48 @@
     flex: 1;
     min-width: 0;
     flex-direction: column;
-    gap: 4px;
-    overflow-wrap: anywhere;
+    gap: 2px;
+}
+
+.template-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.template-title strong {
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.template-left {
+    flex: 0 0 auto;
+    color: #e0b878;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.template-left.done {
+    color: var(--accent-text);
+}
+
+.template-details progress {
+    width: 100%;
+    height: 3px;
+    margin-top: 2px;
 }
 
 .muted {
     color: #888;
     font-size: 11px;
+}
+
+.template-item .template-animation-info {
+    width: auto;
+    margin: 0 8px 8px 58px;
 }
 
 .template-row.selected {
@@ -55,4 +117,8 @@
 
 .template-row.selected .template-details strong {
     color: #d5f0da;
+}
+
+.template-row.pinned {
+    border-left-color: #fff;
 }

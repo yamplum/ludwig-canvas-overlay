@@ -151,7 +151,8 @@
 }
 
 /* Focus-mode template visibility selector */
-.setting-toggle select {
+.setting-toggle select,
+.template-toolbar select {
     flex: 0 0 auto;
     min-width: 112px;
     padding: 7px 30px 7px 10px;
@@ -173,12 +174,14 @@
         box-shadow 120ms ease;
 }
 
-.setting-toggle select:hover {
+.setting-toggle select:hover,
+.template-toolbar select:hover {
     background-color: var(--surface-hover);
     border-color: #659a74;
 }
 
-.setting-toggle select:focus-visible {
+.setting-toggle select:focus-visible,
+.template-toolbar select:focus-visible {
     outline: 2px solid #83b995;
     outline-offset: 2px;
 }

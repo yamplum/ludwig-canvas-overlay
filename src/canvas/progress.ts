@@ -9,8 +9,10 @@ export interface BoardComparison {
 }
 
 /**
- * Compares the templates with the board. Each board pixel counts once, for
- * the template that owns it (see buildPixelOwnership).
+ * Compares the templates with the board. Each template counts all of its
+ * pixels, even where another template overlaps it; `wrong` follows the
+ * template that owns each pixel (see buildPixelOwnership), which is the one
+ * drawn there.
  */
 export function compareWithBoard(
     rendered: RenderedTemplate[],
@@ -28,11 +30,9 @@ export function compareWithBoard(
 
         forEachBoardPixel(item, board, (boardX, boardY, dataIndex) => {
             const boardIndex = boardY * board.width + boardX;
-            if (owners[boardIndex] !== itemIndex) return;
+            const boardDataIndex = boardIndex * 4;
 
             progress.total++;
-
-            const boardDataIndex = boardIndex * 4;
 
             if (
                 templateData[dataIndex] === boardData[boardDataIndex] &&
@@ -40,13 +40,19 @@ export function compareWithBoard(
                 templateData[dataIndex + 2] === boardData[boardDataIndex + 2]
             ) {
                 progress.correct++;
-            } else {
+            } else if (owners[boardIndex] === itemIndex) {
                 wrong[boardIndex] = 1;
             }
         });
     });
 
     return { wrong, perItem };
+}
+
+export function countMarked(mask: Uint8Array): number {
+    let count = 0;
+    for (const value of mask) count += value;
+    return count;
 }
 
 export function sameMask(a: Uint8Array | undefined, b: Uint8Array): boolean {

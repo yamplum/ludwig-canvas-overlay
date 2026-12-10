@@ -12,6 +12,19 @@ export const DEFAULT_NOTIFICATION_SOUND_URL =
 
 export const panelOpen = new Persisted("panelOpen", false);
 
+export const panelTab = new Persisted<"templates" | "settings">(
+    "panelTab",
+    "templates",
+    oneOf("templates", "settings"),
+);
+
+/** "todo" hides finished templates and sorts by pixels left. */
+export const templateView = new Persisted<"all" | "todo">(
+    "templateView",
+    "all",
+    oneOf("all", "todo"),
+);
+
 export const collapsedSources = new Persisted<Record<string, boolean>>(
     "collapsedSources",
     {},

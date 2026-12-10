@@ -3,7 +3,7 @@
 	import type { TemplateProgress } from "../../../canvas/types";
 	import { formatPercent } from "../../../lib/format";
 	import { visibility } from "../../state/visibility.svelte";
-	import { hoveredTemplate } from "../../state/hover.svelte";
+	import { outline } from "../../state/outline.svelte";
 	import VisibilityButton from "../common/VisibilityButton.svelte";
 	import AnimationStatus from "./AnimationStatus.svelte";
 	import TemplateThumbnail from "./TemplateThumbnail.svelte";
@@ -21,48 +21,60 @@
 
 	let { template, sourceId, key, selected, progress }: Props = $props();
 
-	// Don't leave the outline behind if this row goes away while hovered.
+	const pinned = $derived(outline.pinned === template);
+	const left = $derived(progress ? progress.total - progress.correct : 0);
+
+	// Don't leave the outline behind if this row goes away.
 	$effect(() => {
 		const current = template;
-		return () => hoveredTemplate.clear(current);
+		return () => outline.forget(current);
 	});
 </script>
 
-<!-- Hovering a row outlines its template on the board. -->
+<!-- Hovering a row outlines its template on the board; clicking pins it. -->
+<div class="template-item">
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="template-row"
 	class:selected
-	onmouseenter={() => (hoveredTemplate.value = template)}
-	onmouseleave={() => hoveredTemplate.clear(template)}
-	onfocusin={() => (hoveredTemplate.value = template)}
-	onfocusout={() => hoveredTemplate.clear(template)}
+	class:pinned
+	onmouseenter={() => (outline.hovered = template)}
+	onmouseleave={() => outline.unhover(template)}
 >
-	<TemplateThumbnail {template} />
+	<button
+		type="button"
+		class="template-main"
+		aria-pressed={pinned}
+		title={pinned ? "Stop outlining on the board" : "Keep outlined on the board"}
+		onclick={() => outline.togglePin(template)}
+		onfocus={() => (outline.hovered = template)}
+		onblur={() => outline.unhover(template)}
+	>
+		<TemplateThumbnail {template} />
 
-	<div class="template-details">
-		<strong>{template.name}</strong>
-		<span class="muted">
-			{template.x}, {template.y}
-			{#if template.sources.length > 1}
-				· {template.sources.length} layers
+		<span class="template-details">
+			<span class="template-title">
+				<strong>{template.name}</strong>
+				{#if progress && progress.total > 0}
+					<span class="template-left" class:done={left === 0}>
+						{left === 0 ? "done" : `${left.toLocaleString()} left`}
+					</span>
+				{/if}
+			</span>
+			<span class="muted">
+				{template.x}, {template.y}
+				{#if template.sources.length > 1}
+					· {template.sources.length} layers
+				{/if}
+				{#if progress && progress.total > 0}
+					· {formatPercent(progress.correct, progress.total, 0)}
+				{/if}
+			</span>
+			{#if progress && progress.total > 0}
+				<progress max={progress.total} value={progress.correct}></progress>
 			{/if}
 		</span>
-		{#if progress && progress.total > 0}
-			<div class="template-progress muted">
-				<span>
-					{formatPercent(progress.correct, progress.total, 0)} ·
-					{#if progress.correct === progress.total}
-						done
-					{:else}
-						{(progress.total - progress.correct).toLocaleString()} left
-					{/if}
-				</span>
-				<progress max={progress.total} value={progress.correct}></progress>
-			</div>
-		{/if}
-		<AnimationStatus {template} />
-	</div>
+	</button>
 
 	<VisibilityButton
 		visible={visibility.isTemplateVisible(sourceId, key)}
@@ -70,4 +82,7 @@
 		title="template"
 		onclick={() => visibility.toggleTemplate(sourceId, key)}
 	/>
+</div>
+
+<AnimationStatus {template} />
 </div>

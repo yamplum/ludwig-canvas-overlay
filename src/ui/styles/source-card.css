@@ -170,3 +170,32 @@
 .source-error .error {
     margin: 4px 0;
 }
+
+.source-progress {
+    flex: 0 0 auto;
+    margin-left: auto;
+    color: var(--accent-text);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.empty-list {
+    margin: 8px 0 0;
+}
+
+/* Search and view selector above the sources */
+.template-toolbar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.template-toolbar input {
+    flex: 1;
+    min-width: 0;
+}
+
+.template-toolbar select {
+    min-width: 84px;
+}

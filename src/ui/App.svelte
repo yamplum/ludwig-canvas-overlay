@@ -14,11 +14,12 @@
 		focusMode,
 		keepCanvasVisibleDuringRefresh,
 		panelOpen,
+		panelTab,
 		templateDisplayMode,
 	} from "./state/settings.svelte";
 	import { sourceStore } from "./state/sources.svelte";
 	import { visibility } from "./state/visibility.svelte";
-	import { hoveredTemplate } from "./state/hover.svelte";
+	import { outline } from "./state/outline.svelte";
 	import { clock } from "./state/clock.svelte";
 	import {
 		notifyFrameChanged,
@@ -79,7 +80,7 @@
 	});
 
 	$effect(() => {
-		controller?.outlineTemplate(hoveredTemplate.value);
+		controller?.outlineTemplate(outline.shown);
 	});
 
 	// Only visible templates send frame-change notifications.
@@ -119,11 +120,33 @@
 		</button>
 	</header>
 
+	<div class="tabs" role="tablist" aria-label="Panel">
+		<button
+			role="tab"
+			aria-selected={panelTab.value === "templates"}
+			onclick={() => (panelTab.value = "templates")}
+		>
+			Templates
+		</button>
+		<button
+			role="tab"
+			aria-selected={panelTab.value === "settings"}
+			onclick={() => (panelTab.value = "settings")}
+		>
+			Settings
+		</button>
+	</div>
+
 	<main>
-		<SourcesSection {progress} {selectedTemplate} />
-		<DisplaySettings />
-		<NotificationSettings />
-		<ExperimentalSettings />
+		<div role="tabpanel">
+			{#if panelTab.value === "templates"}
+				<SourcesSection {progress} {selectedTemplate} />
+			{:else}
+				<DisplaySettings />
+				<NotificationSettings />
+				<ExperimentalSettings />
+			{/if}
+		</div>
 	</main>
 
 	<footer>Ludwig Canvas Overlay · v{__USERSCRIPT_VERSION__}</footer>

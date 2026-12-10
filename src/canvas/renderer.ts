@@ -9,7 +9,12 @@ import { Timer } from "../lib/timers";
 import { isPlaceholderBoardSize } from "../site/dom";
 import { findPaletteInput } from "../site/palette";
 import { BoardReader } from "./boardReader";
-import { compareWithBoard, sameMask, type BoardComparison } from "./progress";
+import {
+    compareWithBoard,
+    countMarked,
+    sameMask,
+    type BoardComparison,
+} from "./progress";
 import {
     buildPixelOwnership,
     countOwnedPixels,
@@ -285,8 +290,8 @@ export class TemplateRenderer {
     /** Sends the progress to the panel, if it changed since last time. */
     private reportProgress(): void {
         const templates = new Map<Template, TemplateProgress>();
-        let correctPixels = 0;
 
+        // A template with several images (layers) sums them.
         this.comparison?.perItem.forEach((progress, index) => {
             const { template } = this.renderedTemplates[index];
             const sum = templates.get(template) ?? { correct: 0, total: 0 };
@@ -294,13 +299,16 @@ export class TemplateRenderer {
             sum.correct += progress.correct;
             sum.total += progress.total;
             templates.set(template, sum);
-            correctPixels += progress.correct;
         });
 
+        const templatePixels = countOwnedPixels(this.owners);
         const progress: BoardProgress = {
             boardPixels: this.board.width * this.board.height,
-            templatePixels: countOwnedPixels(this.owners),
-            correctPixels: this.comparison ? correctPixels : undefined,
+            templatePixels,
+            // Overlapping templates share pixels: count each pixel once.
+            correctPixels: this.comparison
+                ? templatePixels - countMarked(this.comparison.wrong)
+                : undefined,
             templates,
         };
 

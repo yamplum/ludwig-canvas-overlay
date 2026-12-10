@@ -8,7 +8,8 @@
     margin-bottom: 16px;
 }
 
-.source-form input {
+.source-form input,
+.template-toolbar input {
     width: 100%;
     min-width: 0;
     padding: 10px;

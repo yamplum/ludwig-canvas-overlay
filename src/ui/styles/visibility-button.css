@@ -1,19 +1,6 @@
 /* components/common/VisibilityButton.svelte */
 
 /* Visibility controls */
-.global-visibility-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 14px;
-}
-
-.global-visibility-row h2 {
-    margin: 0;
-    line-height: 30px;
-}
-
 .visibility-button {
     display: inline-flex;
     flex: 0 0 30px;

@@ -8,7 +8,7 @@
 	} from "../../state/settings.svelte";
 	import { templateKeys, visibility } from "../../state/visibility.svelte";
 	import { clock } from "../../state/clock.svelte";
-	import { formatTimeAgo, plural } from "../../../lib/format";
+	import { formatPercent, formatTimeAgo, plural } from "../../../lib/format";
 	import { normalizeHttpUrl } from "../../../lib/url";
 	import VisibilityButton from "../common/VisibilityButton.svelte";
 	import RemoveSourceButton from "./RemoveSourceButton.svelte";
@@ -19,11 +19,65 @@
 		selectedTemplate: Template | undefined;
 		/** Progress of the templates being drawn. */
 		progress: Map<Template, TemplateProgress>;
+		/** Lower-case search text; empty shows every template. */
+		query: string;
+		/** Hide finished templates and list those with most left first. */
+		todoOnly: boolean;
 	}
 
-	let { source, selectedTemplate, progress }: Props = $props();
+	let { source, selectedTemplate, progress, query, todoOnly }: Props =
+		$props();
 
-	const collapsed = $derived(isSourceCollapsed(source.id));
+	// A search looks inside collapsed sources too.
+	const collapsed = $derived(isSourceCollapsed(source.id) && query === "");
+
+	const templates = $derived(source.templateSet?.templates ?? []);
+	const keys = $derived(templateKeys(templates));
+
+	function pixelsLeft(template: Template): number {
+		const item = progress.get(template);
+		return item ? item.total - item.correct : 0;
+	}
+
+	const rows = $derived.by(() => {
+		let list = templates.map((template, index) => ({
+			template,
+			key: keys[index],
+		}));
+
+		if (query) {
+			list = list.filter(({ template }) =>
+				template.name.toLowerCase().includes(query),
+			);
+		}
+
+		if (todoOnly) {
+			// Templates without progress (hidden ones) can't be "done".
+			list = list
+				.filter(({ template }) => {
+					const item = progress.get(template);
+					return !item || item.correct < item.total;
+				})
+				.sort((a, b) => pixelsLeft(b.template) - pixelsLeft(a.template));
+		}
+
+		return list;
+	});
+
+	/** Over the templates being drawn, so hidden ones don't count. */
+	const sourceProgress = $derived.by(() => {
+		let correct = 0;
+		let total = 0;
+
+		for (const template of templates) {
+			const item = progress.get(template);
+			if (!item) continue;
+			correct += item.correct;
+			total += item.total;
+		}
+
+		return total > 0 ? { correct, total } : undefined;
+	});
 
 	const parent = $derived(
 		source.parentUrl
@@ -42,9 +96,9 @@
 
 	const checking = $derived(sourceStore.checking[source.id] === true);
 	const error = $derived(sourceStore.errors[source.url]);
-	const keys = $derived(templateKeys(source.templateSet?.templates ?? []));
 </script>
 
+{#if !(query && rows.length === 0)}
 <article class="source-card">
 	<div class="source-header">
 		<button
@@ -56,6 +110,11 @@
 		>
 			<span class="source-chevron"> </span>
 			<strong>{title}</strong>
+			{#if sourceProgress}
+				<span class="source-progress">
+					{formatPercent(sourceProgress.correct, sourceProgress.total, 0)}
+				</span>
+			{/if}
 		</button>
 
 		<div class="source-actions">
@@ -134,14 +193,20 @@
 				</p>
 
 				<div class="template-list">
-					{#each source.templateSet.templates as template, index (index)}
+					{#each rows as { template, key } (key)}
 						<TemplateRow
 							{template}
 							sourceId={source.id}
-							key={keys[index]}
+							{key}
 							selected={selectedTemplate === template}
 							progress={progress.get(template)}
 						/>
+					{:else}
+						{#if todoOnly && templates.length > 0}
+							<p class="muted empty-list">
+								All done here.
+							</p>
+						{/if}
 					{/each}
 				</div>
 			{:else if !error}
@@ -150,3 +215,4 @@
 		</div>
 	{/if}
 </article>
+{/if}
