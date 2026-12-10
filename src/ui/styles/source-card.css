@@ -146,3 +146,27 @@
     color: #fff;
     border-color: #c66b6b;
 }
+
+.source-url {
+    margin: 2px 0 4px;
+    overflow: hidden;
+    color: #888;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.source-content .muted {
+    overflow-wrap: anywhere;
+}
+
+.source-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.source-error .error {
+    margin: 4px 0;
+}

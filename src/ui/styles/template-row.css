@@ -48,14 +48,6 @@
     font-size: 11px;
 }
 
-.source-url {
-    margin: 6px 0;
-
-    /* fix url overflow in chrome */
-    overflow-wrap: anywhere;
-    word-break: normal;
-}
-
 .template-row.selected {
     background: #263d30;
     border-left-color: #75ad83;

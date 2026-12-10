@@ -97,16 +97,6 @@
     font-size: 12px;
 }
 
-.setting-subgroup.disabled {
-    opacity: 0.4;
-}
-
-.setting-subgroup.disabled .setting-toggle,
-.setting-subgroup.disabled .setting-toggle input,
-.setting-subgroup.disabled .setting-toggle select {
-    cursor: not-allowed;
-}
-
 .sound-setting {
     display: flex;
     flex-direction: column;
@@ -141,24 +131,8 @@
     background: transparent;
 }
 
-.sound-configured {
-    transition: opacity 150ms ease;
-}
-
-.sound-configured.disabled {
-    opacity: 0.4;
-}
-
-.sound-configured.disabled button,
-.sound-configured.disabled input {
-    cursor: not-allowed;
-}
-
 .sound-configured .source-url {
     margin: 0;
-    overflow-wrap: anywhere;
-    font-size: 11px;
-    color: #a0a0a0;
 }
 
 .sound-configured .form-actions,
@@ -167,11 +141,10 @@
     gap: 7px;
 }
 
-.setting-group>.action {
+.setting-subgroup>.action {
     align-self: flex-start;
 }
 
-.setting-group>.action:disabled,
 .setting-subgroup button:disabled {
     opacity: 0.4;
     cursor: not-allowed;

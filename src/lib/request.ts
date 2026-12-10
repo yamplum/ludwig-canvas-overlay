@@ -39,11 +39,11 @@ function gmGet(
             },
 
             onerror() {
-                reject(new Error(`Network request failed: ${url}`));
+                reject(new Error("Network request failed"));
             },
 
             ontimeout() {
-                reject(new Error(`Request timed out: ${url}`));
+                reject(new Error("Request timed out"));
             },
         });
     });

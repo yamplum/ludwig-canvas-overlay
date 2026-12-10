@@ -6,6 +6,9 @@
 		toggleSourceCollapsed,
 	} from "../../state/settings.svelte";
 	import { templateKeys, visibility } from "../../state/visibility.svelte";
+	import { clock } from "../../state/clock.svelte";
+	import { formatTimeAgo, plural } from "../../../lib/format";
+	import { normalizeHttpUrl } from "../../../lib/url";
 	import VisibilityButton from "../common/VisibilityButton.svelte";
 	import RemoveSourceButton from "./RemoveSourceButton.svelte";
 	import TemplateRow from "./TemplateRow.svelte";
@@ -18,7 +21,22 @@
 	let { source, selectedTemplate }: Props = $props();
 
 	const collapsed = $derived(isSourceCollapsed(source.id));
-	const title = $derived(source.templateSet?.faction ?? source.url);
+
+	const parent = $derived(
+		source.parentUrl
+			? sourceStore.sources.find((item) => item.url === source.parentUrl)
+			: undefined,
+	);
+	/** The name the parent's whitelist gives this source. */
+	const whitelistName = $derived(
+		parent?.templateSet?.whitelist?.find(
+			(entry) => normalizeHttpUrl(entry.url, parent.url) === source.url,
+		)?.name,
+	);
+	const title = $derived(
+		source.templateSet?.faction ?? whitelistName ?? source.url,
+	);
+
 	const checking = $derived(sourceStore.checking[source.id] === true);
 	const error = $derived(sourceStore.errors[source.url]);
 	const keys = $derived(templateKeys(source.templateSet?.templates ?? []));
@@ -75,19 +93,40 @@
 
 	{#if !collapsed}
 		<div class="source-content">
-			<p class="source-url">{source.url}</p>
+			<p class="source-url" title={source.url}>{source.url}</p>
 
 			{#if source.parentUrl}
-				<p class="muted">Whitelisted by: {source.parentUrl}</p>
+				<p class="muted">
+					Added by {parent?.templateSet?.faction ?? source.parentUrl}
+				</p>
 			{/if}
 
 			{#if error}
-				<p class="error">{error}</p>
-			{:else if source.templateSet}
+				<div class="source-error">
+					<p class="error">{error}</p>
+					<button
+						type="button"
+						class="small-button"
+						disabled={checking}
+						onclick={() =>
+							void (source.contentHash
+								? sourceStore.checkForUpdates(source)
+								: sourceStore.load(source, { forceRefresh: true }))}
+					>
+						{checking ? "Retrying…" : "Retry"}
+					</button>
+				</div>
+			{/if}
+
+			{#if source.templateSet}
 				<p class="muted">
-					{source.templateSet.templates.length} templates
+					{plural(source.templateSet.templates.length, "template")}
 					{#if source.lastCheckedAt}
-						· Checked {new Date(source.lastCheckedAt).toLocaleString()}
+						<span
+							title={new Date(source.lastCheckedAt).toLocaleString()}
+						>
+							· checked {formatTimeAgo(source.lastCheckedAt, clock.now)}
+						</span>
 					{/if}
 				</p>
 
@@ -101,7 +140,7 @@
 						/>
 					{/each}
 				</div>
-			{:else}
+			{:else if !error}
 				<p class="muted">Loading source…</p>
 			{/if}
 		</div>

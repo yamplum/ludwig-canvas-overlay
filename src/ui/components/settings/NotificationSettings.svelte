@@ -22,22 +22,15 @@
 			<input type="checkbox" bind:checked={notificationsEnabled.value} />
 		</Setting>
 
-		<button
-			type="button"
-			class="action"
-			onclick={notifyPixelReady}
-			disabled={!notificationsEnabled.value}
-		>
-			Test notification
-		</button>
+		{#if notificationsEnabled.value}
+			<div class="setting-subgroup">
+				<SoundSetting bind:editing={soundFormOpen} />
 
-		<div
-			class="setting-subgroup"
-			class:disabled={!notificationsEnabled.value}
-			aria-disabled={!notificationsEnabled.value}
-		>
-			<SoundSetting bind:editing={soundFormOpen} />
-		</div>
+				<button type="button" class="action" onclick={notifyPixelReady}>
+					Send a test notification
+				</button>
+			</div>
+		{/if}
 
 		{#if soundPlayer.error && !soundFormOpen}
 			<p class="error">{soundPlayer.error}</p>

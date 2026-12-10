@@ -3,6 +3,7 @@
 	import { visibility } from "../../state/visibility.svelte";
 	import VisibilityButton from "../common/VisibilityButton.svelte";
 	import AnimationStatus from "./AnimationStatus.svelte";
+	import TemplateThumbnail from "./TemplateThumbnail.svelte";
 
 	interface Props {
 		template: Template;
@@ -14,27 +15,18 @@
 	}
 
 	let { template, sourceId, key, selected }: Props = $props();
-
-	const preview = $derived(template.sources[0]);
 </script>
 
 <div class="template-row" class:selected>
-	{#if preview}
-		<img
-			class="template-preview"
-			src={preview}
-			alt={`Preview of ${template.name}`}
-			loading="lazy"
-		/>
-	{:else}
-		<div class="template-preview template-preview-empty">No image</div>
-	{/if}
+	<TemplateThumbnail {template} />
 
 	<div class="template-details">
 		<strong>{template.name}</strong>
 		<span class="muted">
 			{template.x}, {template.y}
-			· {template.sources.length} image(s)
+			{#if template.sources.length > 1}
+				· {template.sources.length} layers
+			{/if}
 		</span>
 		<AnimationStatus {template} />
 	</div>

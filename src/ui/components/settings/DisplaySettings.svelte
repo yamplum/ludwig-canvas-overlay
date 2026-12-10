@@ -18,34 +18,29 @@
 			<input type="checkbox" bind:checked={focusMode.value} />
 		</Setting>
 
-		<div
-			class="setting-subgroup"
-			class:disabled={!focusMode.value}
-			aria-disabled={!focusMode.value}
-		>
+		{#if focusMode.value}
+		<div class="setting-subgroup">
 			<Setting
 				title="Dimming"
 				description="Choose how strongly areas outside templates are dimmed."
 			>
-				<select bind:value={focusDimMode.value} disabled={!focusMode.value}>
+				<select bind:value={focusDimMode.value}>
 					<option value="partial">Partial dim</option>
 					<option value="full">Full dim</option>
 				</select>
 			</Setting>
 
 			<Setting
-				title="Template visibility"
-				description="Choose whether templates are hidden, shown at 50%, or fill each cell."
+				title="Template pixels"
+				description="Hide template pixels, show each as a dot, or fill the whole cell."
 			>
-				<select
-					bind:value={templateDisplayMode.value}
-					disabled={!focusMode.value}
-				>
-					<option value="off">Off</option>
-					<option value="half">50%</option>
-					<option value="full">Full size</option>
+				<select bind:value={templateDisplayMode.value}>
+					<option value="off">Hidden</option>
+					<option value="half">Dots</option>
+					<option value="full">Filled</option>
 				</select>
 			</Setting>
 		</div>
+		{/if}
 	</div>
 </section>

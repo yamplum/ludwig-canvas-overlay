@@ -15,3 +15,19 @@ export function formatDuration(totalSeconds: number): string {
 export function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
+
+/** "just now", "5 min ago", "3 h ago", or the date for anything older. */
+export function formatTimeAgo(timestamp: number, now: number): string {
+    const minutes = Math.floor((now - timestamp) / 60_000);
+
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return `${minutes} min ago`;
+    if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+
+    return new Date(timestamp).toLocaleDateString();
+}
+
+/** "1 template", "2 templates". */
+export function plural(count: number, noun: string): string {
+    return `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
+}
