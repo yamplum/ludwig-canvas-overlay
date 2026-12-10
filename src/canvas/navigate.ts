@@ -5,8 +5,10 @@ import type { Size } from "./types";
 
 /** How much of the visible board the template should fill. */
 const FILL = 0.5;
-const PAN_FRAMES = 8;
-const MAX_ZOOM_STEPS = 40;
+const DURATION_MS = 700;
+/** Frames allowed after the animation to catch up (one wheel step zooms at
+ * most 25%), or to find the site's zoom limit or pan bounds stop us. */
+const SETTLE_FRAMES = 12;
 
 export interface NavigationTarget {
     panZoom: SitePanZoom;
@@ -23,53 +25,89 @@ export interface NavigationTarget {
 
 /**
  * Pans and zooms the site's view so `bounds` is centred in the visible part
- * of the board and fills about half of it. Animated over a few frames.
+ * of the board and fills about half of it, animated with an ease-in-out.
+ *
+ * We can only move the view relative to where it is, so every frame we
+ * measure where the template is now, zoom around it to the scale it should
+ * have at this point of the animation, and pan it toward where it should be.
  */
 export async function navigateTo(target: NavigationTarget): Promise<void> {
-    const { panZoom, boardParent, board, bounds, cancelled } = target;
-    const where = () => boardToClient(boardParent, board, bounds);
-
-    // Centre first, so the zoom below happens on screen.
-    await panToCentre(target);
-
-    for (let step = 0; step < MAX_ZOOM_STEPS; step++) {
-        const rect = where();
-        if (!rect || cancelled()) return;
-
-        const view = visibleArea(target);
-        const ratio = Math.min(
-            (view.width * FILL) / rect.width,
-            (view.height * FILL) / rect.height,
-        );
-        if (Math.abs(Math.log(ratio)) < 0.02) break;
-
-        const scale = panZoom.scale;
-        panZoom.zoomAt(rect.x + rect.width / 2, rect.y + rect.height / 2, ratio);
-
-        // The site applies the new view on the next frame. At the zoom limit
-        // nothing changes; stop there.
-        await nextFrame();
-        if (panZoom.scale === scale) break;
-    }
-
-    // The zoom limits and the site's pan bounds can leave it off-centre.
-    await panToCentre(target);
-}
-
-async function panToCentre(target: NavigationTarget): Promise<void> {
-    const rect = boardToClient(target.boardParent, target.board, target.bounds);
-    if (!rect) return;
+    const { panZoom, cancelled } = target;
+    const start = templateRect(target);
+    if (!start) return;
 
     const view = visibleArea(target);
-    const dx = view.x + view.width / 2 - (rect.x + rect.width / 2);
-    const dy = view.y + view.height / 2 - (rect.y + rect.height / 2);
-    if (Math.hypot(dx, dy) < 1) return;
+    const startCentre = centre(start);
+    const endCentre = centre(view);
+    const startScale = panZoom.scale;
+    // The site clamps the zoom to its limits; we just stop gaining there.
+    const zoom = Math.min(
+        (view.width * FILL) / start.width,
+        (view.height * FILL) / start.height,
+    );
 
-    for (let frame = 0; frame < PAN_FRAMES; frame++) {
-        if (target.cancelled()) return;
-        target.panZoom.panBy(dx / PAN_FRAMES, dy / PAN_FRAMES);
+    const duration = prefersReducedMotion() ? 0 : DURATION_MS;
+    const startTime = performance.now();
+    let settleFrames = 0;
+
+    for (;;) {
+        if (cancelled()) return;
+
+        const elapsed = performance.now() - startTime;
+        const t = duration > 0 ? Math.min(1, elapsed / duration) : 1;
+        const progress = easeInOut(t);
+
+        const rect = templateRect(target);
+        if (!rect) return;
+
+        const scale = startScale * zoom ** progress;
+        const here = centre(rect);
+        panZoom.zoomAt(here.x, here.y, scale / panZoom.scale);
+
+        // Zooming around the template's centre leaves it in place, so the
+        // pan needed is the same before and after the zoom.
+        panZoom.panBy(
+            startCentre.x + (endCentre.x - startCentre.x) * progress - here.x,
+            startCentre.y + (endCentre.y - startCentre.y) * progress - here.y,
+        );
+
         await nextFrame();
+
+        if (t >= 1) {
+            if (isSettled(target, endCentre, startScale * zoom)) return;
+            if (++settleFrames > SETTLE_FRAMES) return;
+        }
     }
+}
+
+function isSettled(
+    target: NavigationTarget,
+    endCentre: { x: number; y: number },
+    endScale: number,
+): boolean {
+    const rect = templateRect(target);
+    if (!rect) return true;
+
+    const here = centre(rect);
+    const scaleDone = Math.abs(Math.log(target.panZoom.scale / endScale)) < 0.01;
+
+    return scaleDone && Math.hypot(here.x - endCentre.x, here.y - endCentre.y) < 2;
+}
+
+function templateRect(target: NavigationTarget): Bounds | undefined {
+    return boardToClient(target.boardParent, target.board, target.bounds);
+}
+
+function centre(rect: Bounds): { x: number; y: number } {
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+}
+
+function easeInOut(t: number): number {
+    return t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+function prefersReducedMotion(): boolean {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 /** The part of the board's area on screen that isn't under our panel. */
