@@ -1,0 +1,30 @@
+/* Theme variables and resets. */
+
+:host {
+    all: initial;
+
+    --bg: #181818;
+    --surface: #252525;
+    --surface-hover: #333;
+    --border: #383838;
+
+    --text: #eee;
+    --text-muted: #999;
+    --text-subtle: #777;
+
+    --accent: #263d30;
+    --accent-hover: #304d3a;
+    --accent-border: #3b6048;
+    --accent-text: #b9dfc2;
+
+    --error: #ff7777;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+button,
+input {
+    font: inherit;
+}

@@ -22,3 +22,25 @@ Add this script to your userscript manager extension of choice (Violentmonkey, T
 
 Dev server with `pnpm run dev` (the local server functions as the script url; open and add, it will hot-reload afterwards).
 Build with `pnpm run build`. Type-check with `pnpm run check`.
+### Project layout
+
+```
+src/
+  main.ts            entry point: mounts the UI
+  site/              everything that depends on fast.ludwig.gg's markup
+                     (selectors in dom.ts); update here when the site changes
+  templates/         template JSON: types, parsing, storage, animation timing,
+                     frame-change watcher
+  pixels/            downloading and caching template images (memory + IndexedDB)
+  canvas/            drawing templates over the board
+    controller.ts      re-attaches the renderer when the site swaps the canvas
+    renderer.ts        follows the board, loads frames, handles clicks
+    draw.ts            pure drawing functions
+  lib/               small generic helpers (requests, timers, LRU cache, URLs)
+  ui/                the Svelte panel, mounted in a shadow root
+    App.svelte         wires everything together
+    state/             shared state: settings (persisted), sources, visibility
+    notifications/     desktop notifications and sound
+    components/        panel components, by section
+    styles/            CSS, one file per area, bundled by index.css
+```

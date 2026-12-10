@@ -1,0 +1,65 @@
+import type { Template } from "../templates/types";
+import { TemplateRenderer } from "./renderer";
+import type { RendererCallbacks, RenderOptions } from "./types";
+
+/**
+ * Keeps a TemplateRenderer attached to the site's board canvas, recreating
+ * it whenever the site replaces the canvas element, and remembers the
+ * templates and options to hand to each new renderer.
+ */
+export class CanvasOverlayController {
+    private renderer?: TemplateRenderer;
+    private canvas?: HTMLCanvasElement;
+
+    private templates: Template[] = [];
+    private options: RenderOptions = {};
+
+    private observer = new MutationObserver(() => this.syncCanvas());
+
+    constructor(
+        private selector: string,
+        private callbacks: RendererCallbacks = {},
+    ) {
+        this.observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+        });
+
+        this.syncCanvas();
+    }
+
+    setTemplates(templates: Template[]): void {
+        this.templates = templates;
+        this.renderer?.setTemplates(templates);
+    }
+
+    setOptions(options: RenderOptions): void {
+        this.options = { ...this.options, ...options };
+        this.renderer?.setOptions(this.options);
+    }
+
+    destroy(): void {
+        this.observer.disconnect();
+        this.renderer?.destroy();
+        this.renderer = undefined;
+        this.canvas = undefined;
+    }
+
+    private syncCanvas(): void {
+        const canvas =
+            document.querySelector<HTMLCanvasElement>(this.selector) ??
+            undefined;
+
+        if (canvas === this.canvas) return;
+
+        this.renderer?.destroy();
+        this.renderer = undefined;
+        this.canvas = canvas;
+
+        if (!canvas) return;
+
+        this.renderer = new TemplateRenderer(canvas, this.callbacks);
+        this.renderer.setTemplates(this.templates);
+        this.renderer.setOptions(this.options);
+    }
+}

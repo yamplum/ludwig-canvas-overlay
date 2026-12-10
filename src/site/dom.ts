@@ -1,0 +1,27 @@
+// Everything the script knows about the site's markup lives here, so that a
+// site update ideally means changing only this file.
+
+/** The board canvas. */
+export const BOARD_CANVAS_SELECTOR = "canvas.block.size-full";
+
+/** The box that shows "Free pixel ready!" when the cooldown is over. */
+export const PIXEL_STATUS_SELECTOR =
+    "div.flex.min-h-7.flex-col.items-center.gap-1.whitespace-nowrap.pt-2.font-poppins.text-sm.font-bold.tabular-nums.text-white";
+
+export const PIXEL_READY_TEXT = "Free pixel ready!";
+
+/** Palette colour buttons. */
+export const PALETTE_INPUT_SELECTOR = 'input[type="radio"][name="color"]';
+
+export const DONATE_LINK_SELECTOR = 'a[href="/donate?place"]';
+
+/**
+ * The board canvas's wrapper gets this class while the board image is
+ * being reloaded.
+ */
+export const BOARD_LOADING_CLASS = "invisible";
+
+/** Size the site gives the board canvas before the real board has loaded. */
+export function isPlaceholderBoardSize(width: number, height: number): boolean {
+    return width === 16 && height === 9;
+}

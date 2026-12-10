@@ -8,6 +8,5 @@ export function getSources(): StoredTemplateSource[] {
 }
 
 export function saveSources(sources: StoredTemplateSource[]): void {
-    // Svelte state is a proxy; store a plain copy.
-    GM_setValue(STORAGE_KEY, $state.snapshot(sources));
+    GM_setValue(STORAGE_KEY, sources);
 }

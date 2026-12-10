@@ -1,6 +1,6 @@
 import { mount, unmount } from "svelte";
 import App from "./App.svelte";
-import style from "./style.css?inline";
+import style from "./styles/index.css?inline";
 
 export function mountOverlay() {
     const host = document.createElement("div");

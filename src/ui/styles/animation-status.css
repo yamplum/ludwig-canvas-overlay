@@ -1,0 +1,72 @@
+/* components/sources/AnimationStatus.svelte */
+
+/* Multiframe template status */
+.template-animation-info {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+    width: 100%;
+    margin-top: 7px;
+    padding: 9px 10px;
+    border: 1px solid rgba(113, 176, 137, 0.42);
+    border-radius: 8px;
+    background: linear-gradient(135deg, rgba(54, 100, 68, 0.38), rgba(38, 61, 48, 0.72));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.animation-status {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    min-width: 0;
+}
+
+.animation-frame {
+    color: #c9ebd1;
+    font-size: 13px;
+    font-weight: 750;
+    line-height: 1.25;
+    letter-spacing: 0.015em;
+    font-variant-numeric: tabular-nums;
+}
+
+.animation-frame span {
+    color: #9fc4a9;
+    font-weight: 600;
+}
+
+.animation-countdown {
+    color: #b9c8bc;
+    font-size: 11px;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+}
+
+.animation-countdown strong {
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.animation-countdown.final-frame {
+    color: #bde5c6;
+    font-weight: 650;
+}
+
+.animation-progress {
+    height: 4px;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 99px;
+    background: rgba(0, 0, 0, 0.28);
+}
+
+.animation-progress-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: #82c493;
+    box-shadow: 0 0 7px rgba(130, 196, 147, 0.25);
+    transition: width 180ms ease;
+}

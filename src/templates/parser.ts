@@ -1,5 +1,5 @@
 import type { TemplateSet, WhitelistEntry } from "./types";
-import { fetchText } from "./request";
+import { fetchText } from "../lib/request";
 
 export interface FetchedTemplateSet {
     templateSet: TemplateSet;

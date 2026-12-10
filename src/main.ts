@@ -1,4 +1,4 @@
-import { mountOverlay } from "./overlay/mount";
+import { mountOverlay } from "./ui/mount";
 
 function initialize() {
     console.log("[Ludwig] Initializing");

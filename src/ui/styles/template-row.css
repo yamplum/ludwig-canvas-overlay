@@ -1,0 +1,66 @@
+/* components/sources/TemplateRow.svelte */
+
+/* Templates */
+.template-list {
+    margin-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+.template-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0 8px 7px;
+    border-left: 3px solid transparent;
+    border-bottom: 1px solid var(--border);
+}
+
+.template-preview {
+    flex: 0 0 64px;
+    width: 64px;
+    height: 64px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    background: var(--surface);
+    border-radius: 5px;
+}
+
+.template-preview-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    font-size: 10px;
+    text-align: center;
+}
+
+.template-details {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 4px;
+    overflow-wrap: anywhere;
+}
+
+.muted {
+    color: #888;
+    font-size: 11px;
+}
+
+.source-url {
+    margin: 6px 0;
+
+    /* fix url overflow in chrome */
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+
+.template-row.selected {
+    background: #263d30;
+    border-left-color: #75ad83;
+}
+
+.template-row.selected .template-details strong {
+    color: #d5f0da;
+}

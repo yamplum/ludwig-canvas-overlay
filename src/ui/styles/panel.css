@@ -1,0 +1,110 @@
+/* The toggle button and the panel frame (header, main, footer). */
+
+/* Panel toggle */
+.toggle {
+    position: fixed;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+    width: 42px;
+    height: 48px;
+    border: none;
+    border-radius: 8px 0 0 8px;
+    background: #292929;
+    color: white;
+    font-size: 18px;
+    cursor: pointer;
+    pointer-events: auto;
+    box-shadow: 0 2px 12px #0004;
+}
+
+.toggle:hover {
+    background: #444;
+}
+
+.toggle.active {
+    display: none;
+}
+
+/* Main panel */
+aside {
+    position: fixed;
+    inset: 0 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    width: min(380px, calc(100vw - 24px));
+    height: 100vh;
+    height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, sans-serif;
+    font-size: 14px;
+    box-shadow: -4px 0 24px #0005;
+    transform: translateX(100%);
+    transition: transform 200ms ease;
+    pointer-events: none;
+}
+
+aside.open {
+    transform: translateX(0);
+    pointer-events: auto;
+}
+
+header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px;
+    border-bottom: 1px solid #333;
+}
+
+header h1 {
+    margin: 0;
+    font-size: 20px;
+}
+
+header span {
+    display: block;
+    margin-top: 4px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.close {
+    border: none;
+    background: transparent;
+    color: #aaa;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+/* Content */
+main {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px;
+}
+
+section {
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 28px;
+}
+
+h2 {
+    margin: 0 0 14px;
+    color: #aaa;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+/* Footer */
+footer {
+    padding: 14px 20px;
+    border-top: 1px solid #333;
+    color: var(--text-subtle);
+    font-size: 11px;
+}

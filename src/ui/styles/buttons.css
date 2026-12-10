@@ -1,0 +1,36 @@
+/* Buttons */
+.action {
+    display: block;
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: white;
+    text-align: left;
+    cursor: pointer;
+}
+
+.action:hover {
+    background: var(--surface-hover);
+}
+
+.small-button {
+    padding: 4px 6px;
+    border: none;
+    background: transparent;
+    color: #aaa;
+    cursor: pointer;
+}
+
+.small-button:hover {
+    color: white;
+}
+
+.close,
+.small-button,
+.toggle,
+.action {
+    -webkit-tap-highlight-color: transparent;
+}

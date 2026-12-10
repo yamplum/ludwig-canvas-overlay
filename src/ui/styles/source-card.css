@@ -1,0 +1,148 @@
+/* components/sources/SourceCard.svelte, RemoveSourceButton.svelte */
+
+.source-card {
+    padding: 12px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.source-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    overflow-wrap: anywhere;
+    padding: 7px 8px;
+    border-radius: 6px;
+    transition: background 120ms ease;
+}
+
+.source-header:hover {
+    background: #2b2b2b;
+}
+
+.source-collapse {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    gap: 9px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.source-collapse strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.source-chevron {
+    display: block;
+    flex: 0 0 7px;
+    width: 7px;
+    height: 7px;
+    border-right: 1.5px solid #999;
+    border-bottom: 1.5px solid #999;
+    transform: rotate(-45deg);
+    transition: transform 150ms ease;
+}
+
+.source-collapse[aria-expanded="true"] .source-chevron {
+    transform: rotate(45deg);
+}
+
+.source-collapse:hover .source-chevron {
+    border-color: #ddd;
+}
+
+.source-actions>.small-button:not(.remove-confirm) {
+    display: inline-flex;
+    flex: 0 0 30px;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #999;
+    transition:
+        background 120ms ease,
+        border-color 120ms ease,
+        color 120ms ease;
+}
+
+.source-actions>.small-button:not(.remove-confirm):hover {
+    border-color: #444;
+    background: #303030;
+    color: #eee;
+}
+
+.source-actions>.small-button.remove-button {
+    color: #c77b7b;
+}
+
+.source-actions>.small-button.remove-button:hover {
+    border-color: #604040;
+    background: #3a2929;
+    color: #efaaaa;
+}
+
+.source-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 3px;
+}
+
+.source-content {
+    padding: 0 8px 8px;
+}
+
+.source-header button:focus-visible {
+    outline: 2px solid #83b995;
+    outline-offset: 3px;
+    border-radius: 3px;
+}
+
+.update-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 8px;
+    border-radius: 6px;
+    background: #263d30;
+    color: #b9dfc2;
+    font-size: 12px;
+}
+
+.update-button {
+    color: #b9dfc2;
+    font-weight: 600;
+}
+
+.source-actions .small-button.remove-confirm {
+    padding: 4px 8px;
+    border: 1px solid #a34f4f;
+    border-radius: 4px;
+    background: #593232;
+    color: #f0b0b0;
+}
+
+.source-actions .small-button.remove-confirm:hover {
+    background: #704040;
+    color: #fff;
+    border-color: #c66b6b;
+}

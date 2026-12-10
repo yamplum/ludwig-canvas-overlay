@@ -1,0 +1,13 @@
+/* Injected into the panel's shadow root (see ../mount.ts). Order matters:
+   later files may override earlier ones. */
+
+@import "./base.css";
+@import "./panel.css";
+@import "./buttons.css";
+@import "./visibility-button.css";
+@import "./forms.css";
+@import "./source-card.css";
+@import "./template-row.css";
+@import "./animation-status.css";
+@import "./settings.css";
+@import "./coverage.css";

@@ -1,0 +1,216 @@
+/* components/common/Setting.svelte and components/settings/* */
+
+.setting-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.setting-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 12px;
+    border: 1px solid #3b3b3b;
+    border-radius: 8px;
+    background: #252525;
+    cursor: pointer;
+}
+
+.setting-label {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.setting-label strong {
+    font-size: 13px;
+    font-weight: 600;
+    color: #e5e5e5;
+}
+
+.setting-label>span {
+    font-size: 11px;
+    line-height: 1.4;
+    color: #a0a0a0;
+}
+
+.setting-toggle input {
+    appearance: none;
+    flex: 0 0 34px;
+    width: 34px;
+    height: 19px;
+    margin: 0;
+    border: 1px solid #595959;
+    border-radius: 999px;
+    background: #393939;
+    position: relative;
+    cursor: pointer;
+    transition: background 150ms ease, border-color 150ms ease;
+}
+
+.setting-toggle input::before {
+    content: "";
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    top: 2px;
+    left: 2px;
+    border-radius: 50%;
+    background: #c1c1c1;
+    transition: transform 150ms ease, background 150ms ease;
+}
+
+.setting-toggle input:checked {
+    background: #477d58;
+    border-color: #659a74;
+}
+
+.setting-toggle input:checked::before {
+    transform: translateX(15px);
+    background: #fff;
+}
+
+.setting-toggle input:focus-visible {
+    outline: 2px solid #83b995;
+    outline-offset: 3px;
+}
+
+.setting-subgroup {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-left: 14px;
+    padding-left: 12px;
+    border-left: 2px solid #414141;
+    transition: opacity 150ms ease;
+}
+
+.setting-subgroup .setting-toggle {
+    background: #202020;
+    border-color: #353535;
+}
+
+.setting-subgroup .setting-label strong {
+    font-size: 12px;
+}
+
+.setting-subgroup.disabled {
+    opacity: 0.4;
+}
+
+.setting-subgroup.disabled .setting-toggle,
+.setting-subgroup.disabled .setting-toggle input,
+.setting-subgroup.disabled .setting-toggle select {
+    cursor: not-allowed;
+}
+
+.sound-setting {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 9px;
+    border: 1px solid #353535;
+    border-radius: 8px;
+    background: #202020;
+}
+
+.sound-setting > .setting-toggle {
+    padding: 2px 2px 9px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+.sound-configured,
+.setting-subgroup .source-form {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 10px 11px;
+    border: 1px solid #353535;
+    border-radius: 7px;
+    background: #1c1c1c;
+}
+
+.sound-configured .source-form {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.sound-configured {
+    transition: opacity 150ms ease;
+}
+
+.sound-configured.disabled {
+    opacity: 0.4;
+}
+
+.sound-configured.disabled button,
+.sound-configured.disabled input {
+    cursor: not-allowed;
+}
+
+.sound-configured .source-url {
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-size: 11px;
+    color: #a0a0a0;
+}
+
+.sound-configured .form-actions,
+.setting-subgroup .form-actions {
+    display: flex;
+    gap: 7px;
+}
+
+.setting-group>.action {
+    align-self: flex-start;
+}
+
+.setting-group>.action:disabled,
+.setting-subgroup button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* Focus-mode template visibility selector */
+.setting-toggle select {
+    flex: 0 0 auto;
+    min-width: 112px;
+    padding: 7px 30px 7px 10px;
+    border: 1px solid var(--accent-border);
+    border-radius: 6px;
+    appearance: none;
+    background-color: var(--surface);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2.5 4.5 3.5 3 3.5-3' fill='none' stroke='%23b9dfc2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    transition:
+        background-color 120ms ease,
+        border-color 120ms ease,
+        box-shadow 120ms ease;
+}
+
+.setting-toggle select:hover {
+    background-color: var(--surface-hover);
+    border-color: #659a74;
+}
+
+.setting-toggle select:focus-visible {
+    outline: 2px solid #83b995;
+    outline-offset: 2px;
+}
+
+.setting-toggle select option {
+    background: var(--surface);
+    color: var(--text);
+}
