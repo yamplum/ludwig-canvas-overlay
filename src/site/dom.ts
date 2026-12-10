@@ -10,6 +10,12 @@ export const PIXEL_STATUS_SELECTOR =
 
 export const PIXEL_READY_TEXT = "Free pixel ready!";
 
+/**
+ * Shown during the cooldown, followed by the time left: "1:02:03", "2:03",
+ * or "45s" (seconds rounded up).
+ */
+export const PIXEL_COOLDOWN_TEXT = "Next free pixel in";
+
 /** Palette colour buttons. */
 export const PALETTE_INPUT_SELECTOR = 'input[type="radio"][name="color"]';
 
